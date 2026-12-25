@@ -63,6 +63,17 @@ namespace DuiLib
 		return CVerticalLayoutUI::GetInterface(pstrName);
 	}
 
+	void CCarouselUI::OnDescendantRemoving(CControlUI* pControl)
+	{
+		CVerticalLayoutUI::OnDescendantRemoving(pControl);
+		if( IsSelfOrDescendant(m_pControlBar, pControl) ) m_pControlBar = NULL;
+		if( IsSelfOrDescendant(m_pPageLabel, pControl) ) m_pPageLabel = NULL;
+		if( IsSelfOrDescendant(m_pGapBeforePage, pControl) ) m_pGapBeforePage = NULL;
+		if( IsSelfOrDescendant(m_pGapAfterPage, pControl) ) m_pGapAfterPage = NULL;
+		if( IsSelfOrDescendant(m_pGapAfterFirst, pControl) ) m_pGapAfterFirst = NULL;
+		if( IsSelfOrDescendant(m_pGapBeforeLast, pControl) ) m_pGapBeforeLast = NULL;
+	}
+
 	void CCarouselUI::EnsureControlBar()
 	{
 		if( m_pControlBar != NULL ) return;
@@ -394,15 +405,18 @@ namespace DuiLib
 		}
 		else if( _tcsicmp(pstrName, _T("controls-gap")) == 0 ) {
 			m_nControlsGap = _ttoi(pstrValue);
+			if( m_nControlsGap < 0 ) m_nControlsGap = 0;
 			if( m_pGapAfterFirst ) m_pGapAfterFirst->SetFixedWidth(m_nControlsGap);
 			if( m_pGapBeforeLast ) m_pGapBeforeLast->SetFixedWidth(m_nControlsGap);
 		}
 		else if( _tcsicmp(pstrName, _T("page-width")) == 0 ) {
 			m_nPageWidth = _ttoi(pstrValue);
+			if( m_nPageWidth < 0 ) m_nPageWidth = 0;
 			if( m_pPageLabel ) m_pPageLabel->SetFixedWidth(m_nPageWidth);
 		}
 		else if( _tcsicmp(pstrName, _T("page-gap")) == 0 ) {
 			m_nPageGap = _ttoi(pstrValue);
+			if( m_nPageGap < 0 ) m_nPageGap = 0;
 			if( m_pGapBeforePage ) m_pGapBeforePage->SetFixedWidth(m_nPageGap);
 			if( m_pGapAfterPage ) m_pGapAfterPage->SetFixedWidth(m_nPageGap);
 		}
@@ -498,6 +512,14 @@ namespace DuiLib
 			if( iIndex < 0 || iIndex > iCap ) iIndex = iCap;
 		}
 		return CVerticalLayoutUI::AddAt(pControl, iIndex);
+	}
+
+	void CCarouselItemUI::OnDescendantRemoving(CControlUI* pControl)
+	{
+		CVerticalLayoutUI::OnDescendantRemoving(pControl);
+		if( IsSelfOrDescendant(m_pCaptionBar, pControl) ) m_pCaptionBar = NULL;
+		if( IsSelfOrDescendant(m_pCaptionTitle, pControl) ) m_pCaptionTitle = NULL;
+		if( IsSelfOrDescendant(m_pCaptionText, pControl) ) m_pCaptionText = NULL;
 	}
 
 	void CCarouselItemUI::EnsureCaptionBar()

@@ -185,19 +185,20 @@ namespace DuiLib
 		if( pControl == NULL ) return false;
 		CControlUI* pSelected = (m_iCurSel >= 0 && m_iCurSel < GetCount()) ? GetItemAt(m_iCurSel) : NULL;
 
+		const bool bAutoDestroy = IsAutoDestroy();
 		SetAutoDestroy(false);
 		if( !CContainerUI::Remove(pControl) ) {
-			SetAutoDestroy(true);
+			SetAutoDestroy(bAutoDestroy);
 			return false;
 		}
 		// 目标：移动后位于 iTo（与 CTabBarUI::MoveTab 相同）
 		int insertAt = iTo;
 		if( insertAt > GetCount() ) insertAt = GetCount();
 		if( !CContainerUI::AddAt(pControl, insertAt) ) {
-			SetAutoDestroy(true);
+			SetAutoDestroy(bAutoDestroy);
 			return false;
 		}
-		SetAutoDestroy(true);
+		SetAutoDestroy(bAutoDestroy);
 
 		if( pSelected != NULL )
 			m_iCurSel = GetItemIndex(pSelected);

@@ -149,7 +149,7 @@ namespace DuiLib
 		if( ::IsWindow(m_hWnd) )
 			::DestroyWindow(m_hWnd);
 		else
-			delete this;
+			DeleteSelf();
 	}
 
 	void CIPAddressWnd::OnFinalMessage(HWND /*hWnd*/)
@@ -161,7 +161,7 @@ namespace DuiLib
 		if( m_pOwner != NULL && m_pOwner->m_pWindow == this )
 			m_pOwner->m_pWindow = NULL;
 		m_pOwner = NULL;
-		delete this;
+		DeleteSelf();
 	}
 
 	LRESULT CIPAddressWnd::OnCtlColor(UINT /*uMsg*/, WPARAM wParam, LPARAM /*lParam*/, BOOL& bHandled)

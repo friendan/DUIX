@@ -307,7 +307,8 @@ namespace DuiLib {
 		CDuiString sVList;
 		sVList.Format(
 			_T("background-color=\"#%08X\" border-color=\"#%08X\" border-width=\"1\" ")
-			_T("item-line-color=\"#%08X\" item-show-row-line=\"true\" ")
+			_T("item-line-color=\"#%08X\" item-show-row-line=\"true\" item-show-column-line=\"true\" ")
+			_T("header-show-column-line=\"true\" ")
 			_T("item-alternate-background=\"true\" item-alternate-background-color=\"#%08X\" ")
 			_T("item-background-color-hover=\"#%08X\" item-background-color-selected=\"#%08X\" ")
 			_T("item-color-selected=\"#%08X\""),
@@ -749,6 +750,8 @@ namespace DuiLib {
 		if (!bModeNone && (bApplyTyped || bSelfPanel)) {
 			DWORD text = pUse->GetToken(_T("color-text"), 0x000000E0);
 			DWORD textSec = pUse->GetToken(_T("color-text-secondary"), 0x000000A6);
+			DWORD textDis = pUse->GetToken(_T("color-text-disabled"),
+				pUse->GetToken(_T("color-disabled-text"), 0xADB5BDFF));
 			DWORD ctrlBg = pUse->GetToken(_T("color-control-bg"), pUse->GetToken(_T("color-bg"), 0xFFFFFFFF));
 			DWORD ctrlBd = pUse->GetToken(_T("color-control-border"), pUse->GetToken(_T("color-border"), 0xDEE2E6FF));
 			DWORD borderStrong = pUse->GetToken(_T("color-border-strong"), 0xADB5BDFF);
@@ -1065,7 +1068,8 @@ namespace DuiLib {
 					ThemeSetColorAttr(pControl, _T("item-background-color-hover"), bgHover);
 					ThemeSetColorAttr(pControl, _T("item-color-selected"), primary);
 					ThemeSetColorAttr(pControl, _T("item-background-color-selected"), selection);
-					ThemeSetColorAttr(pControl, _T("item-color-disabled"), textSec);
+					// Menu 禁用项用专用禁用色（textSec 与正文太接近，几乎看不出灰显）
+					ThemeSetColorAttr(pControl, _T("item-color-disabled"), bMenu ? textDis : textSec);
 					// Menu：禁用项只灰字、不铺灰底（否则「关闭左/右/其他」不可用时像整块脏色且无悬停）
 					if( bMenu )
 						ThemeSetColorAttr(pControl, _T("item-background-color-disabled"), 0);
@@ -1080,22 +1084,23 @@ namespace DuiLib {
 							pControl->SetAttribute(_T("item-alternate-background"), _T("true"));
 						if( pControl->GetCustomAttribute(_T("item-show-row-line")) == NULL )
 							pControl->SetAttribute(_T("item-show-row-line"), _T("true"));
-						if( !bVirtualList && pControl->GetCustomAttribute(_T("item-show-column-line")) == NULL )
+						if( pControl->GetCustomAttribute(_T("item-show-column-line")) == NULL )
 							pControl->SetAttribute(_T("item-show-column-line"), _T("true"));
-						if( !bVirtualList && pControl->GetCustomAttribute(_T("header-show-column-line")) == NULL )
+						if( pControl->GetCustomAttribute(_T("header-show-column-line")) == NULL )
 							pControl->SetAttribute(_T("header-show-column-line"), _T("true"));
 						if( pControl->GetCustomAttribute(_T("border")) == NULL )
 							pControl->SetBorderWidth(1);
+						CListHeaderUI* pHdr = NULL;
 						CListUI* pList = static_cast<CListUI*>(pControl->GetInterface(DUI_CTR_LIST));
-						if( pList != NULL ) {
-							CListHeaderUI* pHdr = pList->GetHeader();
-							if( pHdr != NULL ) {
-								ThemeSetColorAttr(pHdr, _T("background-color"), bgElev);
-								// 与 item-line-color 同色，避免 border-strong 比行线更深/更粗
-								ThemeSetColorAttr(pHdr, _T("border-color"), border);
-								if( pHdr->GetCustomAttribute(_T("border-bottom-width")) == NULL )
-									pHdr->SetAttribute(_T("border-bottom-width"), _T("1"));
-							}
+						if( pList != NULL ) pHdr = pList->GetHeader();
+						else if( bVirtualList )
+							pHdr = static_cast<CVirtualListUI*>(pControl->GetInterface(DUI_CTR_VIRTUALLIST))->GetHeader();
+						if( pHdr != NULL ) {
+							ThemeSetColorAttr(pHdr, _T("background-color"), bgElev);
+							// 与 item-line-color 同色，避免 border-strong 比行线更深/更粗
+							ThemeSetColorAttr(pHdr, _T("border-color"), border);
+							if( pHdr->GetCustomAttribute(_T("border-bottom-width")) == NULL )
+								pHdr->SetAttribute(_T("border-bottom-width"), _T("1"));
 						}
 					}
 					else {

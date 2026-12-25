@@ -64,7 +64,7 @@
 
 | 属性 | 说明 |
 |------|------|
-| `bsicon` / `lucide` / `tabler-outline` / `tabler-filled` / `iconpark` / `remixicon` / `twicon` | SVG 图标库 |
+| `bsicon` / `lucide` / `tabler-outline` / `tabler-filled` / `iconpark` / `remixicon` | SVG 图标库 |
 | `icon` / `icon-src` | SVG 文件或 PNG/BMP/JPG |
 | `icon-size` / `icon-gap` | 图标边长、与文字间距（逻辑像素；光栅 `dest` 亦写逻辑边长，由 `TDrawInfo::Parse` 做一次 DPI Scale） |
 | `icon-position` / `icon-pos` | `left`（默认）/ `right` / `top` / `bottom`；上下排布时文字水平居中，未写死 `height` 时 `EstimateSize` 会计入图标高度 |

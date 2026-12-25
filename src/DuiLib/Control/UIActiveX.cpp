@@ -778,9 +778,11 @@ namespace DuiLib {
 
 	void CActiveXWnd::OnFinalMessage(HWND hWnd)
 	{
-		if( m_pOwner->m_pOwner->GetManager()->IsLayered() ) {
-			m_pOwner->m_pOwner->GetManager()->RemoveNativeWindow(hWnd);
-		}
+		// ReleaseControl 会先把 m_pOwner->m_pOwner 置空再释放，窗口可能在那之后才销毁
+		if( m_pOwner == NULL || m_pOwner->m_pOwner == NULL ) return;
+		CPaintManagerUI* pManager = m_pOwner->m_pOwner->GetManager();
+		if( pManager != NULL && pManager->IsLayered() )
+			pManager->RemoveNativeWindow(hWnd);
 	}
 
 	void CActiveXWnd::DoVerb(LONG iVerb)
@@ -1001,8 +1003,8 @@ namespace DuiLib {
 			if( !m_pControl->m_bWindowless ) rcItem.ResetOffset();
 			m_pControl->m_pInPlaceObject->SetObjectRects(&rcItem, &rcItem);
 		}
-		if( !m_pControl->m_bWindowless ) {
-			ASSERT(m_pControl->m_pWindow);
+		// 控件创建失败或尚未就地激活时没有宿主窗口
+		if( !m_pControl->m_bWindowless && m_pControl->m_pWindow != NULL ) {
 			::MoveWindow(*m_pControl->m_pWindow, m_rcItem.left, m_rcItem.top, m_rcItem.right - m_rcItem.left, m_rcItem.bottom - m_rcItem.top, TRUE);
 		}
 	}
@@ -1010,8 +1012,8 @@ namespace DuiLib {
 	void CActiveXUI::Move(SIZE szOffset, bool bNeedInvalidate)
 	{
 		CControlUI::Move(szOffset, bNeedInvalidate);
-		if( !m_pControl->m_bWindowless ) {
-			ASSERT(m_pControl->m_pWindow);
+		// 延迟创建 / 创建失败时 m_pControl 为空
+		if( m_pControl != NULL && !m_pControl->m_bWindowless && m_pControl->m_pWindow != NULL ) {
 			::MoveWindow(*m_pControl->m_pWindow, m_rcItem.left, m_rcItem.top, m_rcItem.right - m_rcItem.left, m_rcItem.bottom - m_rcItem.top, TRUE);
 		}
 	}
@@ -1146,6 +1148,7 @@ namespace DuiLib {
 		}		
 		// 销毁CActiveXCtrl
 		if( m_pControl != NULL ) {
+			if( m_pManager != NULL && m_hwndHost != NULL ) m_pManager->RemoveNativeWindow(m_hwndHost);
 			m_pControl->m_pOwner = NULL;
 			m_pControl->Release();
 			m_pControl = NULL;
@@ -1169,18 +1172,20 @@ namespace DuiLib {
 			if( hModule != NULL ) {
 				IClassFactory* aClassFactory = NULL;
 				DllGetClassObjectFunc aDllGetClassObjectFunc = (DllGetClassObjectFunc)::GetProcAddress(hModule, "DllGetClassObject");
-				Hr = aDllGetClassObjectFunc(m_clsid, IID_IClassFactory, (LPVOID*)&aClassFactory);
-				if( SUCCEEDED(Hr) ) {
+				// 模块不是 COM 服务器（没有导出 DllGetClassObject）时回退 CoCreateInstance
+				if( aDllGetClassObjectFunc != NULL )
+					Hr = aDllGetClassObjectFunc(m_clsid, IID_IClassFactory, (LPVOID*)&aClassFactory);
+				if( SUCCEEDED(Hr) && aClassFactory != NULL ) {
 					Hr = aClassFactory->CreateInstance(NULL, IID_IOleObject, (LPVOID*)&pOleControl);
 				}
-				aClassFactory->Release();
+				if( aClassFactory != NULL ) aClassFactory->Release();
 			}
 		}
-		if( FAILED(Hr) ) {
+		if( FAILED(Hr) || pOleControl == NULL ) {
 			Hr = ::CoCreateInstance(m_clsid, NULL, CLSCTX_ALL, IID_IOleControl, (LPVOID*)&pOleControl);
 		}
 		ASSERT(SUCCEEDED(Hr));
-		if( FAILED(Hr) ) return false;
+		if( FAILED(Hr) || pOleControl == NULL ) return false;
 		pOleControl->QueryInterface(IID_IOleObject, (LPVOID*) &m_pUnk);
 		pOleControl->Release();
 		if( m_pUnk == NULL ) return false;

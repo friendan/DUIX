@@ -53,6 +53,9 @@ protected:
 	// 父窗体改变大小，移动，或者主动重绘阴影时调用
 	void Update(HWND hParent);
 
+	// 被投影的主窗体（阴影窗无 parent/owner，不能用 GetParent(m_hWnd)）
+	HWND GetParentWnd() const;
+
 	// 通过算法计算阴影
 	void MakeShadow(UINT32 *pShadBits, HWND hParent, RECT *rcParent);
 

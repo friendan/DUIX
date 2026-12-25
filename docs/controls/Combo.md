@@ -90,3 +90,9 @@
 （`item-color*` / 壳底色可由主题 `chrome` 写入，勿写死浅色 hex。）
 
 `ComboBox` 额外仅 `arrow-image`。下拉皮肤 `drop-box*` 无 HTML `<select>` 标准属性。
+
+### 下拉打开时增删项 / 销毁
+
+- 下拉打开期间 `Remove` / `RemoveAt` / `RemoveAll` 会**先收起下拉**再删项（列表项此时挂在下拉窗上，不收起会访问已销毁的下拉窗）。需要继续显示时再 `Activate()`。
+- Combo 自身被移除或析构时下拉同步销毁。
+- `itemselect` 处理里可以弹模态框 / `CMessageBox`；下拉窗会在最外层返回后才释放。

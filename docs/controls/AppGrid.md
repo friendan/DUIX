@@ -63,6 +63,8 @@ v1 **不做**：文件夹、长按菜单。分页模式：圆点 / 滚轮 / **�
 `item-size` / `gap` / 圆点尺寸经 DPI Scale。
 
 > **注意**：`EstimateSize` 故意**不**按子项取最大宽高（否则父布局会把网格压成单个 AppIcon 大小）。未写死宽高时由父容器撑满。
+>
+> 若网格「宽正常、高为 0 / 空白」：先查窗口是否在 `InitWindow` 里对根做了 `SetPos(GetPos())`（见 [WinImplBase.md · 布局刷新](WinImplBase.md#布局刷新硬约束)），再查父级是否被其它布局压扁；不要先怀疑 `AppGrid` 本身。
 
 ### 显示过滤（搜索）
 

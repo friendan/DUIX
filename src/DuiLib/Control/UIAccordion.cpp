@@ -230,6 +230,14 @@ namespace DuiLib
 		UpdateFixedHeight();
 	}
 
+	void CAccordionItemUI::OnDescendantRemoving(CControlUI* pControl)
+	{
+		CVerticalLayoutUI::OnDescendantRemoving(pControl);
+		if( IsSelfOrDescendant(m_pHeader, pControl) ) m_pHeader = NULL;
+		if( IsSelfOrDescendant(m_pTitle, pControl) ) m_pTitle = NULL;
+		if( IsSelfOrDescendant(m_pChevron, pControl) ) m_pChevron = NULL;
+	}
+
 	void CAccordionItemUI::EnsureHeader()
 	{
 		if( m_pHeader != NULL ) return;

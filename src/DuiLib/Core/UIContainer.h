@@ -131,6 +131,11 @@ namespace DuiLib {
 		virtual void SetAbsolutePos(int iIndex);
 		virtual void ProcessScrollBar(RECT rc, int cxRequired, int cyRequired);
 		void DestroyChild(CControlUI* pControl);
+		// pControl（及其子树）即将被 Remove/RemoveAt/RemoveAll 移除：沿父链通知每一级容器。
+		// 缓存了子孙控件指针的复合控件重写 OnDescendantRemoving，用 IsSelfOrDescendant 判断后置空。
+		void NotifyDescendantRemoving(CControlUI* pControl);
+		virtual void OnDescendantRemoving(CControlUI* pControl);
+		static bool IsSelfOrDescendant(CControlUI* pControl, CControlUI* pAncestor);
 		bool DoPaintContent(IRenderContext& ctx, const RECT& rcPaint, CControlUI* pStopControl);
 
 	protected:

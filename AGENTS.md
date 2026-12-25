@@ -15,6 +15,7 @@
 src/           CMake 源码目录（顶层 CMakeLists.txt）
   DuiLib/      DuiLib 库源码
   Demos/       示例程序（duidemo, HiDPITest 等）
+  Tests/       回归测试（DuiLibTests，见下文「回归测试」）
 bin/           编译输出 + 运行时资源（skin 目录）
 docs/controls/ 控件用法知识库（按控件一篇，勿堆本文件）
 ```
@@ -25,11 +26,12 @@ docs/controls/ 控件用法知识库（按控件一篇，勿堆本文件）
 
 - 属性总览与盒模型约定：[Attributes.md](docs/controls/Attributes.md)
 - 窗口级属性：[Window.md](docs/controls/Window.md)
-- 窗口基类 / 消息映射 / override：[WinImplBase.md](docs/controls/WinImplBase.md)（独立工程可复制摘要进自有 AGENTS）
+- 窗口基类 / 消息映射 / override / **布局刷新（勿 `SetPos(GetPos())`）** / **窗口与控件释放（`DeleteSelf`、勿 `delete this`）**：[WinImplBase.md](docs/controls/WinImplBase.md)（独立工程可复制摘要进自有 AGENTS）
 - HWND 自定义消息：[Messages.md](docs/controls/Messages.md)
 - 各控件：同目录下对应 `*.md`（如 [TabBar](docs/controls/TabBar.md)）
 - 颜色主题：[Theme.md](docs/controls/Theme.md)（`CTheme` / 内置 azure 等）
 - 自定义控件：[CustomControl.md](docs/controls/CustomControl.md)
+- 已知隐患清单（崩溃 / 泄漏 / 功能异常，按编号逐项修复并勾选）：[KnownIssues.md](docs/KnownIssues.md)
 
 **本文件只保留构建、环境与渲染硬约束**，勿再往此处堆属性清单。
 
@@ -77,6 +79,29 @@ build_clang_ninja_release.bat
 ```
 
 产物输出到 `bin/` 目录：Debug 静态 CRT `/MTd`、后缀 `_mtd`；Release 静态 CRT `/MT`、后缀 `_mt`。
+
+**改了库内类的成员（头文件布局变化）后**，所有链接本库的工程（Demos 及外部业务工程）都必须**全量重新编译**，只重新链接会因成员偏移不一致而随机崩溃。
+
+## 回归测试
+
+`src/Tests/` 是控制台程序 `DuiLibTests`，每个场景用 `DUI_TEST(name)` 注册，一个进程只跑一个场景（崩溃互不影响）。推荐用 AddressSanitizer 构建，悬空指针、越界、重复释放能直接报出来：
+
+```bat
+build_clang_ninja_asan_init.bat
+build_clang_ninja_asan.bat
+```
+
+```powershell
+.\src\Tests\run_tests.ps1                  # 全部场景
+.\src\Tests\run_tests.ps1 -Only 'str_|tree_'
+```
+
+- ASan 构建固定为 Release（ASan 不支持 `/MTd`），目录 `build_clang_ninja_asan`，产物后缀 `_asan`（`DuiLib_asan.lib`、`DuiLibTests_asan.exe`），不会覆盖正式的 `_mt` / `_mtd` 库；该配置不编 Demos。
+- 普通 Debug / Release 默认不编测试；要编就在 init 时加 `-DDUILIB_BUILD_TESTS=ON`（产物 `DuiLibTests_mtd.exe`，用 `run_tests.ps1 -Exe bin\DuiLibTests_mtd.exe` 跑）。
+- `CHECK_FREED` / `CHECK_ALIVE` 只在 ASan 构建里生效，普通构建下这类检查直接跳过。
+- 退出码：0 通过，1 `CHECK` 失败，2 `SETUP` 失败（场景前提不成立），3 卡死（超过环境变量 `DUITEST_HANG_SEC` 秒，默认 30，日志里有主线程调用栈），其它为崩溃或 ASan 报错；日志在 `bin/DuiLibTests_logs/`。
+- 直接运行 `DuiLibTests_asan.exe`（不带参数）会列出全部场景名，带场景名则只跑该场景。
+- **修 [KnownIssues.md](docs/KnownIssues.md) 里的条目时，能稳定复现的都要补一个场景**，按模块放进 `test_lifetime.cpp` / `test_string.cpp` / `test_controls.cpp` / `test_render.cpp`，或新建 `test_*.cpp`（CMake 自动 glob，需重新 init）。
 
 ## init_env.bat
 

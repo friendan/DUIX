@@ -1,5 +1,6 @@
 #include "StdAfx.h"
 #include "UIImage.h"
+#include "UIButton.h"
 
 namespace DuiLib
 {
@@ -42,6 +43,45 @@ namespace DuiLib
 	LPCTSTR CImageUI::GetSrc() const
 	{
 		return m_sSrc.GetData();
+	}
+
+	bool CImageUI::IsSrcExeIcon() const
+	{
+		return !m_sSrc.IsEmpty() && _tcsicmp(m_sSrc.GetData(), _T("exe")) == 0;
+	}
+
+	const TImageInfo* CImageUI::ResolveExeIcon() const
+	{
+		if( m_pManager == NULL ) return NULL;
+
+		// 目标边长取控件内容区（去 padding）较大边，量化到固定档：
+		// 窗口/DPI 连续缩放不致图片哈希无限增长，档间差异用 GDI 高质量缩放消化。
+		CDuiBox rcPad = GetPadding();
+		const int w = (m_rcItem.right - m_rcItem.left) - rcPad.left - rcPad.right;
+		const int h = (m_rcItem.bottom - m_rcItem.top) - rcPad.top - rcPad.bottom;
+		int side = (w > h) ? w : h;
+		if( side < 1 ) side = 32;
+
+		static const int kTiers[] = { 16, 24, 32, 48, 64, 96, 128, 256 };
+		const int nTiers = (int)(sizeof(kTiers) / sizeof(kTiers[0]));
+		int tier = kTiers[nTiers - 1];
+		for( int i = 0; i < nTiers; ++i ) {
+			if( side <= kTiers[i] ) { tier = kTiers[i]; break; }
+		}
+
+		TCHAR szKey[64] = { 0 };
+		_stprintf_s(szKey, _countof(szKey), _T("__dui_exe_icon_%d"), tier);
+		const TImageInfo* pCached = m_pManager->GetImage(szKey);
+		if( pCached != NULL ) return pCached;
+
+		HICON hIcon = LoadCurrentProcessAppIcon();
+		if( hIcon == NULL ) return NULL;
+		HBITMAP hBmp = CButtonUI::CreateBitmapFromHIcon(hIcon, tier, tier);
+		::DestroyIcon(hIcon);
+		if( hBmp == NULL ) return NULL;
+
+		// AddImage 接管 hBitmap；失败时内部已 FreeImage（含 DeleteObject），勿重复释放
+		return m_pManager->AddImage(szKey, hBmp, tier, tier, true);
 	}
 
 	void CImageUI::SetObjectFit(ObjectFit fit)
@@ -173,7 +213,10 @@ namespace DuiLib
 		if( m_pManager == NULL ) return NULL;
 
 		if( !m_sSrc.IsEmpty() ) {
-			const TImageInfo* p = m_pManager->GetImageEx(m_sSrc.GetData());
+			// src="exe" 是特殊值：显示当前进程 EXE 图标，不当文件名去资源目录找
+			const TImageInfo* p = IsSrcExeIcon()
+				? ResolveExeIcon()
+				: m_pManager->GetImageEx(m_sSrc.GetData());
 			if( p != NULL ) {
 				m_bLoadFailed = false;
 				return p;

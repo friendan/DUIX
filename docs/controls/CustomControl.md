@@ -132,6 +132,7 @@ duidemo 同时演示了 A+B：`DuiDemo.cpp` 里 `REGIST_DUICONTROL(CCircleProgre
 | 鼠标键盘 | `DoEvent`；**周期动画**见 [Messages.md](Messages.md)#shadow-子类化与控件动画定时器硬约束（开 Shadow 的主窗勿用 `SetTimer` 驱动每帧） |
 | 布局尺寸 | `EstimateSize`；容器则继承 `CContainerUI` / 布局类并管子控件 |
 | 通知业务 | `m_pManager->SendNotify(this, …)`（与现有 Button/List 同一套） |
+| 复合控件缓存内部子控件指针（`m_pHeader`、`m_pTitle`…） | 重写 `OnDescendantRemoving(pControl)`：对每个缓存指针 `if( IsSelfOrDescendant(m_pX, pControl) ) m_pX = NULL;`，使用处一律判空。业务 `RemoveAll()` 或从内层容器 `Remove` 时都会经父链通知到。自己先 `Remove` 再 `delete` 的代码要先把成员存到局部变量（参考 `CToolCardUI::AdoptBodySlot`） |
 
 优先**继承最接近的现成控件**（`CButtonUI`、`CProgressUI`、`CHorizontalLayoutUI`…），只改差异；从 `CControlUI` 白板开始成本最高。
 
@@ -144,6 +145,7 @@ duidemo 同时演示了 A+B：`DuiDemo.cpp` 里 `REGIST_DUICONTROL(CCircleProgre
 - 少用 `ctx.GetDC()` + GDI/Gdiplus：会触发 Flush / GdiInterop，易花屏或变慢；`ControlEx` 里部分示例仍是旧写法，新代码勿照抄。
 - 改 Present / Flush / 分层路径前先读根目录 `AGENTS.md` 的 D2D 硬约束。
 - HiDPI：尺寸与坐标一般已是布局后的像素矩形（`GetPos()`）；勿再按 96DPI 硬编码后忘缩放。
+- `DoPaint` / `Paint*` 里不要调用会 `Invalidate` 的 setter（`SetColor`、`SetText` 等即使值没变也会失效重绘），否则窗口无限重绘、CPU 占满；确需同步时先比较再设。
 
 ---
 

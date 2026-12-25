@@ -67,3 +67,27 @@
 ### 动态 Add
 
 运行时 `new` 子控件：先 `SetAttribute`（含 `theme` / `var(--token)`），再 `Add` / `AddAt`。详见 [Theme.md · 动态创建](Theme.md#动态创建)。
+
+### 布局刷新（与窗口配合）
+
+强制重排时：
+
+| 做法 | 说明 |
+|------|------|
+| `m_pm.NeedUpdate()` | **推荐**：下一帧由 PM 用客户区给根 `SetPos` |
+| `GetClientRect` → 根 `SetPos(rc)` | 需要立刻量高再填子项时用 |
+| `p->SetPos(p->GetPos())` | **仅当** `p` 已有有效矩形（PM 局部更新路径）；对根 / 未布局控件在 `InitWindow` 里这样写会把高度压成 0 |
+
+完整时机与 `OnSize` 约定见 [WinImplBase.md · 布局刷新](WinImplBase.md#布局刷新硬约束)。
+
+### 弹性主区域与网格容器
+
+中间「可伸缩内容区」优先：`VBox` → 中间行 `HBox`（`flexible` / 不写死高）→ 左右栏；不要在未验证时把任意网格直接塞进弹性主区。
+
+| 控件 | 弹性高度 |
+|------|----------|
+| [AppGrid](AppGrid.md) | `EstimateSize` **不**按子项取最大高，适合图标墙；父级可撑满 |
+| `TileLayout` | 易按子项估尺寸，父级 `flexible` 时可能被压成单格大小 |
+| `VBox` + 多行 `HBox` | 弹性高度最稳妥；格点用固定宽高子控件 |
+
+内容区高度为 0 时先查窗口侧是否误用 `SetPos(GetPos())`，再查容器 `EstimateSize` / 父级是否被压扁。

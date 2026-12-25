@@ -28,6 +28,9 @@ namespace DuiLib
 
 		void SetSrc(LPCTSTR pstrSrc);
 		LPCTSTR GetSrc() const;
+		/// src="exe" 特殊值：显示当前进程 EXE 图标，免去在 skin 里放一份 ico。
+		/// 按控件像素尺寸栅格化并缓存（DPI / 布局变化各自一张）。
+		bool IsSrcExeIcon() const;
 		void SetObjectFit(ObjectFit fit);
 		ObjectFit GetObjectFit() const;
 		void SetPlaceholder(LPCTSTR pstrImage);
@@ -44,6 +47,8 @@ namespace DuiLib
 
 	protected:
 		const TImageInfo* ResolveImage(bool& bIsError) const;
+		/// src="exe"：取当前进程图标栅格化为预乘位图，按内容区尺寸注册进图片哈希后复用
+		const TImageInfo* ResolveExeIcon() const;
 		static void CalcObjectFit(int imgW, int imgH, const RECT& rcBox, ObjectFit fit, RECT& rcSrc, RECT& rcDest);
 		void PaintResolvedImage(IRenderContext& ctx, const TImageInfo* pInfo);
 

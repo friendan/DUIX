@@ -247,7 +247,8 @@ namespace DuiLib
 
 	void CScrollBarUI::SetLineSize(int nSize)
 	{
-		m_nLineSize = nSize;
+		// 翻页按行数取整时用它做除数（UIContainer / AppGrid），不能为 0 或负数
+		m_nLineSize = (nSize < 1) ? 1 : nSize;
 	}
 
 	bool CScrollBarUI::GetShowButtonPrev()

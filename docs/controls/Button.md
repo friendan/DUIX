@@ -30,7 +30,7 @@
 | `bind-tab-index` | — | 无 |
 | `bind-tab-layout-name` | — | 无 |
 | `color-focus` | 焦点文字色 | `:focus { color }` |
-| `bsicon` / `lucide` / `tabler-outline` / `tabler-filled` / `iconpark` / `remixicon` / `twicon` | 内嵌 [SvgBox](SvgBox.md) 图标库 | 无 |
+| `bsicon` / `lucide` / `tabler-outline` / `tabler-filled` / `iconpark` / `remixicon` | 内嵌 [SvgBox](SvgBox.md) 图标库 | 无 |
 | `icon` / `icon-src` | SVG 或 PNG/BMP/JPG 路径（光栅扩展名走位图槽） | 无 |
 | `icon-size` / `icon-gap` | 图标边长、与文字间距（逻辑像素，随 DPI） | 无 |
 | `icon-position` / `icon-pos` | `left`（默认）/ `right` / `top`（图标上）/ `bottom`（图标下、文字上）；有文字时整体居中；上下排布需足够 `height`；未写死宽高时 `EstimateSize` 会计入图标 | 无 |

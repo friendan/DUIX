@@ -196,6 +196,7 @@ namespace DuiLib
 		void SyncBoundTabLayout();
 		void SyncBoundTabLayoutMove(int iFrom, int iTo);
 		void SyncBoundTabLayoutRemove(int iIndex);
+		void RemoveTabRange(int iFirst, int iLast, int iKeepIndex);
 		CTabLayoutUI* GetBoundTabLayout() const;
 		CTabButtonUI* HitTestTab(POINT pt) const;
 		int HitTestScrollButton(POINT pt) const; // -1 left, +1 right, 0 none

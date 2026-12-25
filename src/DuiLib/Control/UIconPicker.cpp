@@ -198,6 +198,11 @@ CIconPickerUI::CIconPickerUI()
 	CButtonUI::SetIconSize(18);
 }
 
+CIconPickerUI::~CIconPickerUI()
+{
+	CIconPickerWnd::DetachOwner(this);
+}
+
 LPCTSTR CIconPickerUI::GetClass() const
 {
 	return _T("IconPickerUI");
@@ -578,11 +583,18 @@ void CIconPickerWnd::Open(HWND hOwner, CIconPickerUI* pPicker, int nSizeMin, int
 		pWnd->ShowWindow(true, true);
 }
 
+void CIconPickerWnd::DetachOwner(CIconPickerUI* pOwner)
+{
+	if( s_pActive == NULL || s_pActive->m_pOwner != pOwner ) return;
+	s_pActive->m_pOwner = NULL;
+	if( ::IsWindow(s_pActive->GetHWND()) ) s_pActive->Close(IDCANCEL);
+}
+
 void CIconPickerWnd::OnFinalMessage(HWND hWnd)
 {
 	if( s_pActive == this ) s_pActive = NULL;
 	WindowImplBase::OnFinalMessage(hWnd);
-	delete this;
+	DeleteSelf();
 }
 
 CDuiString CIconPickerWnd::GetSkinFile()
@@ -736,7 +748,7 @@ void CIconPickerWnd::RebuildLibList()
 	// 内置库：XML 属性 名 = CIconLibrary 库名
 	static const TCHAR* const kLibs[] = {
 		_T("bsicon"), _T("iconpark"), _T("lucide"), _T("remixicon"),
-		_T("tabler-outline"), _T("tabler-filled"), _T("twicon")
+		_T("tabler-outline"), _T("tabler-filled")
 	};
 
 	bool bCurVisible = false;

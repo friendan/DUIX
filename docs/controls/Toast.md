@@ -68,7 +68,7 @@ CToast::Show(_T("订单已支付"), _T("点击查看详情"),
 | `Duration` | 4000 | 毫秒；`<=0` 不自动关 |
 | `ShowClose` | true | 关闭按钮 |
 | `ShowIcon` | true | 左侧图标 |
-| `Icon(lib, name)` | | 覆盖 kind 默认图标；lib=`bsicon`/`lucide`/`tabler-filled`/`tabler-outline`/`iconpark`/`remixicon`/`twicon` |
+| `Icon(lib, name)` | | 覆盖 kind 默认图标；lib=`bsicon`/`lucide`/`tabler-filled`/`tabler-outline`/`iconpark`/`remixicon` |
 | `Align` | `ScreenBottomRight` | 屏幕/窗口对齐 |
 | `Owner` | 前台窗 | `Window*` 对齐基准（不设 HWND Owner，避免脏区裂开） |
 | `MinWidth` / `MaxWidth` | 350 / 600 | 按正文测量自动加宽，夹在此区间；超 `MaxWidth` 则换行增高 |
@@ -89,7 +89,7 @@ CToast::Show(_T("订单已支付"), _T("点击查看详情"),
 | Warning | `alert-triangle` |
 | Info / 其它 | `info-circle` |
 
-可用 `Icon(lib, name)` 覆盖；整条 Toast 使用 `SetKind` 底色，矢量图标默认套 kind 前景色（`twicon` 除外）。
+可用 `Icon(lib, name)` 覆盖；整条 Toast 使用 `SetKind` 底色，矢量图标默认套 kind 前景色。
 
 ### ToastAlign
 

@@ -110,21 +110,54 @@ namespace DuiLib
 	{
 		if( !m_bDescColorAuto ) return;
 		m_dwDescColor = EmptyDescColorFromTheme(m_dwDescColor);
-		if( m_pDesc ) m_pDesc->SetColor(m_dwDescColor);
+		// DoPaint 里每帧都会调用；SetColor 会 Invalidate，颜色不变时不能再设，否则无限重绘
+		if( m_pDesc && m_pDesc->GetColor() != m_dwDescColor ) m_pDesc->SetColor(m_dwDescColor);
+	}
+
+	void CEmptyUI::OnDescendantRemoving(CControlUI* pControl)
+	{
+		CVerticalLayoutUI::OnDescendantRemoving(pControl);
+		if( IsSelfOrDescendant(m_pImageHost, pControl) ) m_pImageHost = NULL;
+		if( IsSelfOrDescendant(m_pDesc, pControl) ) m_pDesc = NULL;
+		if( IsSelfOrDescendant(m_pExtra, pControl) ) m_pExtra = NULL;
 	}
 
 	void CEmptyUI::EnsureBuilt()
 	{
 		if( m_bBuilt ) return;
 
+		// 重建（SetImage）：旧图标 / 描述 / 操作区由本控件生成，只把用户子控件（含旧操作区里的）挪出来复用。
+		// Remove 会经 OnDescendantRemoving 置空成员指针，先存局部变量。
+		CControlUI* pOldImage = m_pImageHost;
+		CControlUI* pOldDesc = m_pDesc;
+		CHorizontalLayoutUI* pOldExtra = m_pExtra;
 		CStdPtrArray extras;
 		SetAutoDestroy(false);
-		while( GetCount() > 0 ) {
-			CControlUI* p = GetItemAt(0);
-			Remove(p);
-			extras.Add(p);
+		for( int i = 0; i < GetCount(); ) {
+			CControlUI* p = GetItemAt(i);
+			if( p == pOldImage || p == pOldDesc ) {
+				++i;
+			}
+			else if( p == pOldExtra ) {
+				pOldExtra->SetAutoDestroy(false);
+				while( pOldExtra->GetCount() > 0 ) {
+					CControlUI* pChild = pOldExtra->GetItemAt(0);
+					pOldExtra->Remove(pChild);
+					extras.Add(pChild);
+				}
+				pOldExtra->SetAutoDestroy(true);
+				++i;
+			}
+			else {
+				Remove(p);
+				extras.Add(p);
+			}
 		}
 		SetAutoDestroy(true);
+		RemoveAll();
+		m_pImageHost = NULL;
+		m_pDesc = NULL;
+		m_pExtra = NULL;
 
 		if( m_bShowImage ) {
 			if( !m_sImage.IsEmpty() ) {

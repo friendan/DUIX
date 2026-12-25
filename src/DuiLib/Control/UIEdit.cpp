@@ -522,7 +522,7 @@ namespace DuiLib
 		if( ::IsWindow(m_hWnd) )
 			::DestroyWindow(m_hWnd); // 同步 OnFinalMessage → delete this
 		else
-			delete this;
+			DeleteSelf();
 	}
 
 	void CEditWnd::OnFinalMessage(HWND hWnd)
@@ -539,7 +539,7 @@ namespace DuiLib
 			if( m_pOwner->m_pWindow == this )
 				m_pOwner->m_pWindow = NULL;
 		}
-		delete this;
+		DeleteSelf();
 	}
 
 	LRESULT CEditWnd::HandleMessage(UINT uMsg, WPARAM wParam, LPARAM lParam)
@@ -1333,7 +1333,8 @@ namespace DuiLib
 
 	void CEditUI::SetInternVisible(bool bVisible)
 	{
-		if( !IsVisible() && m_pWindow != NULL ) m_pManager->SetFocus(NULL);
+		CLabelUI::SetInternVisible(bVisible);
+		if( !IsVisible() && m_pWindow != NULL && m_pManager != NULL ) m_pManager->SetFocus(NULL);
 	}
 
 	SIZE CEditUI::EstimateSize(SIZE szAvailable)

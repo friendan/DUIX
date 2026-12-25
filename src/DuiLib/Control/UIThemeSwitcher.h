@@ -10,6 +10,7 @@ namespace DuiLib
 		DECLARE_DUICONTROL(CThemeSwitcherUI)
 	public:
 		CThemeSwitcherUI();
+		~CThemeSwitcherUI();
 
 		LPCTSTR GetClass() const override;
 		LPVOID GetInterface(LPCTSTR pstrName) override;
@@ -71,6 +72,8 @@ namespace DuiLib
 		~CThemePickerWnd();
 
 		static void Open(HWND hOwner, CThemeSwitcherUI* pSwitcher, LPCTSTR pstrThemesFilter, bool bModal = false);
+		/// owner 控件析构时调用：已打开的选择窗与它解绑（窗口保留，主题切换仍可用）
+		static void DetachOwner(CThemeSwitcherUI* pOwner);
 
 		void OnFinalMessage(HWND hWnd) override;
 		CDuiString GetSkinFile() override;

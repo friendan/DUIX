@@ -13,7 +13,7 @@
 
 | 属性 | 说明 |
 |------|------|
-| `src` | — |
+| `src` | 图标/位图路径；特殊值 `exe` = 当前程序图标，见 [本地位图](#本地位图--faviconicopngjpgbmpgifwebp) 之后的 `src="exe"` 小节 |
 | `color` | — |
 
 ### 部分接近（命名或伪类形式）
@@ -35,11 +35,13 @@
 | `tabler-filled` | — | 无 |
 | `tabler-outline` | — | 无 |
 | `remixicon` | — | 无 |
-| `twicon` | — | 无 |
 
 `src`/`color` 接近 SVG/CSS；图标库名属性与 `data` 内联均无 HTML 标准。伪类可用 `color-hover` 等或 CSS `:hover { color }` 改写。
 
 ### 枚举图标库（给使用者展示/选择）
+
+> 全部 15,880 个图标名已整理成清单，见 [docs/icons/](../icons/README.md)：可直接 grep 查找，也可按库浏览。
+> 各库风格差异（16×16 实心 / 24×24 线性 / 48×48 多色等）见该目录 README，选库前建议先看。
 
 每个内置图标库都提供 3 个静态接口，方便你列出全部图标名（如做成图标选择器）、预览、并按名字回填到 `SvgBox`。
 
@@ -51,9 +53,8 @@
 | `remixicon` | `DuiLib::RemixIconIcons` | 3229 |
 | `tabler-outline` | `DuiLib::TablerOutlineIcons` | 5112 |
 | `tabler-filled` | `DuiLib::TablerFilledIcons` | 1054 |
-| `twicon` | `DuiLib::TwemojiIcons` | 3689 |
 
-四个接口：`GetIconCount()` / `GetNameByIndex(i)` / `GetDataByIndex(i)` / `GetIndexByName(name)`。
+四个接口：`GetIconCount()` / `GetNameByIndex(i)` / `GetDataByIndex(i)` / `GetIndexByName(name)`；另有 `GetEntries()` 返回整表（供按数组遍历的调用方，如图标浏览器）。
 
 ```cpp
 #include <UIlib.h>
@@ -72,9 +73,9 @@ for( int i = 0; i < n; ++i ) {
 - **回填到 `SvgBox` 的两条路**：① `SetAttribute(_T("tabler-outline"), name)` 指向图标库（和你 XML 写 `<SvgBox tabler-outline="settings">` 等效）；② `LoadFromUtf8Data(svg)` 直接塞 SVG 字节预览（适合选择器网格展示，不依赖名字映射）。
 - 展示网格建议用 `LoadFromUtf8Data(svg)` 预览（可控尺寸/着色/缓存），选中后再把 `name` 存回业务配置，后续用 `SetAttribute`/XML 方式加载。
 
-#### 统一入口 `CIconLibrary`（不用记 7 个库类名）
+#### 统一入口 `CIconLibrary`（不用记 6 个库类名）
 
-`#include <UIlib.h>` 下可直接用 `DuiLib::CIconLibrary`，按库名（与 XML 属性同名）访问，**不用记 7 个库类名**。库名：`bsicon`/`iconpark`/`lucide`/`remixicon`/`tabler-outline`/`tabler-filled`/`twicon`；未知库返回 `0`/`NULL`。
+`#include <UIlib.h>` 下可直接用 `DuiLib::CIconLibrary`，按库名（与 XML 属性同名）访问，**不用记 6 个库类名**。库名：`bsicon`/`iconpark`/`lucide`/`remixicon`/`tabler-outline`/`tabler-filled`；未知库返回 `0`/`NULL`。
 
 ```cpp
 #include <UIlib.h>
@@ -93,7 +94,7 @@ const char* svg = DuiLib::CIconLibrary::GetDataByName(_T("tabler-outline"), _T("
 int idx = DuiLib::CIconLibrary::GetIndexByName(_T("tabler-outline"), _T("settings"));         // 找不到返回 -1
 ```
 
-- `GetIconCount(库名)` 返回该库图标总数；`GetNameByIndex(库名, i)` 返回 `wchar_t*` 图标名；`GetDataByIndex(库名, i)` 返回 `char*` UTF-8 SVG。三者都在 `DuiLib::CIconLibrary` 命名下按库名分发到底层 7 个库类，未知库名返回 `0`/`NULL`。
+- `GetIconCount(库名)` 返回该库图标总数；`GetNameByIndex(库名, i)` 返回 `wchar_t*` 图标名；`GetDataByIndex(库名, i)` 返回 `char*` UTF-8 SVG。三者都在 `DuiLib::CIconLibrary` 命名下按库名分发到底层 6 个库类，未知库名返回 `0`/`NULL`。
 - `GetDataByName(库名, 图标名)` 按名取图标 SVG（等同各库 `GetIcon`），`GetIndexByName(库名, 图标名)` 按名取下标（与 `GetNameByIndex` 互逆）。均按库名分发，未知库名 / 找不到图标名返回 `NULL` / `-1`。
 - 其余用法（回调、坐标、着色）与上面枚举单库一致，只是把「类名 + 实例接口」换成「库名字符串 + 静态接口」。
 
@@ -103,7 +104,7 @@ int idx = DuiLib::CIconLibrary::GetIndexByName(_T("tabler-outline"), _T("setting
 
 | 判定 | 样式 | 典型来源 |
 |------|------|----------|
-| `fill="#…"` 且无 `currentColor` | 不着色（保留多色） | Twemoji |
+| `fill="#…"` 且无 `currentColor` | 不着色（保留多色） | 多色图标（如硬编码配色的彩色图标） |
 | `stroke="currentColor"` 或 `fill="none"`+有 stroke | `fill:none; stroke:#rgb` | Lucide / Tabler Outline / IconPark |
 | `fill="currentColor"` 或无 stroke | `fill:#rgb; stroke:none` | Bootstrap / Remix / Tabler Filled |
 | 其它 | fill+stroke 同色 | 通用回退 |
@@ -167,7 +168,31 @@ svgbox->LoadFromResource(NULL, IDR_FAV);            // RT_RCDATA
 - **等比缩放 contain**：按控件尺寸等比、居中、不拉伸变形；`width/height`/布局里的尺寸变化会重建缓存（自动失效重载）。
 - **位图不着色**：保持原色；`color`/`color-*` 只作用于 SVG。按位图处理的扩展名为 `.ico/.png/.jpg/.jpeg/.bmp/.gif/.webp`（stb_image 解码）。
 - **favicon 缓存保持 `.ico` 即可**，无需预转 PNG；位于 `src` 或 `LoadFromFile` 直接写 `.ico` 路径即可。
+- **位图资源同样支持磁盘优先 + ZIP 兜底**：位图分支与 SVG 分支同走 `CPaintManagerUI::LoadResourceData`——先在 `skin` 目录找，找不到再回退嵌入 ZIP。因此位图打进 ZIP 也能正常工作（此前位图只读磁盘）。
 - 图标库 SVG（`tabler-outline` 等）仍走 lunasvg，与本功能并存、互不影响。
+
+### `src="exe"`：显示当前程序图标
+
+`src` 的特殊值，直接取**当前进程 EXE 的内嵌图标**，不必再往 skin 目录拷一份 `.ico`。换图标只改 `.rc`，skin 无需同步。
+
+```xml
+<!-- 标题栏图标：与 Windows 原生行为一致 -->
+<SvgBox src="exe" width="16" height="16" />
+```
+
+```cpp
+svgbox->LoadFromExeIcon();   // 等价 src="exe"；也支持 SetAttribute(_T("src"), _T("exe"))
+```
+
+行为要点：
+
+- **取图顺序**：`PrivateExtractIcons` 取 256×256 幅面 → 失败回退 `ExtractIconEx` 的大/小图标。与 [Img](Image.md) 的 `src="exe"` 共用 `DuiLib::LoadCurrentProcessAppIcon()`（`src/DuiLib/Utils/Utils.h`）。
+- **按档位缓存**：目标边长取控件较大边，量化到 `16/24/32/48/64/96/128/256` 八档；只有跨档才重新栅格化。窗口拖拽缩放不会每帧重复取图标。
+- **不着色**：图标保留 EXE 内原始配色，`color` / `color-*` 对 `src="exe"` 无效。
+- **判定为保留字**：`src` 值等于 `exe`（不分大小写）时走此分支，不再当作文件名去资源目录查找。若确有名为 `exe` 的图片文件，请改用 `./exe` 或完整路径。
+- **导出接口不适用**：`ExportToFile` / `ExportToIcoFile` 基于 SVG 重渲染，exe 图标模式下会失败返回 `false`（不影响显示）。
+
+实现见 `CSvgBoxUI::LoadFromExeIcon()` 与 `EnsureCache()` 的 exe 分支（`src/DuiLib/Control/UISvgBox.cpp`）。
 
 ### 导出
 

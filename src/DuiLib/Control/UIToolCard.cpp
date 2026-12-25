@@ -342,6 +342,18 @@ namespace DuiLib
 		UpdateFixedHeight();
 	}
 
+	void CToolCardUI::OnDescendantRemoving(CControlUI* pControl)
+	{
+		CVerticalLayoutUI::OnDescendantRemoving(pControl);
+		if( IsSelfOrDescendant(m_pHeader, pControl) ) m_pHeader = NULL;
+		if( IsSelfOrDescendant(m_pHeaderSlot, pControl) ) m_pHeaderSlot = NULL;
+		if( IsSelfOrDescendant(m_pChevron, pControl) ) m_pChevron = NULL;
+		if( IsSelfOrDescendant(m_pKindBadge, pControl) ) m_pKindBadge = NULL;
+		if( IsSelfOrDescendant(m_pTitle, pControl) ) m_pTitle = NULL;
+		if( IsSelfOrDescendant(m_pBody, pControl) ) m_pBody = NULL;
+		if( IsSelfOrDescendant(m_pBodyLabel, pControl) ) m_pBodyLabel = NULL;
+	}
+
 	void CToolCardUI::EnsureBuilt()
 	{
 		if( m_bBuilt ) return;
@@ -442,14 +454,15 @@ namespace DuiLib
 		EnsureBuilt();
 		if( pNew == m_pHeaderSlot ) return true;
 
-		if( m_pHeaderSlot != NULL ) {
-			while( m_pHeaderSlot->GetCount() > 0 ) {
-				CControlUI* p = m_pHeaderSlot->GetItemAt(0);
-				DetachFromParent(m_pHeaderSlot, p);
+		// DetachFromParent 走 Remove，会经 OnDescendantRemoving 把成员指针置空，这里用局部变量持有旧插槽
+		if( CToolCardHeaderUI* pOld = m_pHeaderSlot ) {
+			while( pOld->GetCount() > 0 ) {
+				CControlUI* p = pOld->GetItemAt(0);
+				DetachFromParent(pOld, p);
 				pNew->Add(p);
 			}
-			DetachFromParent(m_pHeader, m_pHeaderSlot);
-			delete m_pHeaderSlot;
+			DetachFromParent(m_pHeader, pOld);
+			delete pOld;
 			m_pHeaderSlot = NULL;
 		}
 
@@ -465,16 +478,16 @@ namespace DuiLib
 		EnsureBuilt();
 		if( pNew == m_pBody ) return true;
 
-		if( m_pBody != NULL ) {
-			while( m_pBody->GetCount() > 0 ) {
-				CControlUI* p = m_pBody->GetItemAt(0);
-				DetachFromParent(m_pBody, p);
+		if( CToolCardBodyUI* pOld = m_pBody ) {
+			CLabelUI* pBodyLabel = m_pBodyLabel;
+			while( pOld->GetCount() > 0 ) {
+				CControlUI* p = pOld->GetItemAt(0);
+				DetachFromParent(pOld, p);
 				pNew->Add(p);
 			}
-			if( m_pBodyLabel != NULL && m_pBodyLabel->GetParent() != pNew )
-				m_pBodyLabel = NULL;
-			DetachFromParent(this, m_pBody);
-			delete m_pBody;
+			m_pBodyLabel = (pBodyLabel != NULL && pNew->GetItemIndex(pBodyLabel) >= 0) ? pBodyLabel : NULL;
+			DetachFromParent(this, pOld);
+			delete pOld;
 			m_pBody = NULL;
 		}
 

@@ -447,12 +447,22 @@ namespace DuiLib {
 	void CGdiRenderSurface::ApplyLayeredMask(IRenderSurface* pMask, const RECT& rcPaint, const RECT& rcClient)
 	{
 		if( pMask == NULL || m_pBits == NULL ) return;
+		// 遮罩与内容按同一下标读写，尺寸不一致（如 resize 后遮罩未重建）会越界
+		if( pMask->GetWidth() != m_nWidth || pMask->GetHeight() != m_nHeight ) return;
 		BYTE* pMaskBits = pMask->GetBits();
 		if( pMaskBits == NULL ) return;
 		DWORD dwWidth = (DWORD)(rcClient.right - rcClient.left);
-		if( dwWidth == 0 ) return;
-		for( LONG y = rcClient.bottom - rcPaint.bottom; y < rcClient.bottom - rcPaint.top; ++y ) {
-			for( LONG x = rcPaint.left; x < rcPaint.right; ++x ) {
+		if( dwWidth == 0 || (LONG)dwWidth != m_nWidth ) return;
+		LONG yBegin = rcClient.bottom - rcPaint.bottom;
+		LONG yEnd = rcClient.bottom - rcPaint.top;
+		LONG xBegin = rcPaint.left;
+		LONG xEnd = rcPaint.right;
+		if( yBegin < 0 ) yBegin = 0;
+		if( yEnd > m_nHeight ) yEnd = m_nHeight;
+		if( xBegin < 0 ) xBegin = 0;
+		if( xEnd > m_nWidth ) xEnd = m_nWidth;
+		for( LONG y = yBegin; y < yEnd; ++y ) {
+			for( LONG x = xBegin; x < xEnd; ++x ) {
 				COLORREF* pOff = (COLORREF*)(m_pBits + (y * (LONG)dwWidth + x) * 4);
 				COLORREF* pBg = (COLORREF*)(pMaskBits + (y * (LONG)dwWidth + x) * 4);
 				BYTE A = (BYTE)((*pBg) >> 24);
@@ -497,6 +507,8 @@ namespace DuiLib {
 
 	static IRenderDevice* g_pRenderDevice = NULL;
 	static CGdiRenderDevice g_gdiRenderDevice;
+	// 调用方显式选过设备（含 SetRenderDevice(NULL) = GDI）后，GetRenderDevice 不再自动启用 D2D
+	static bool g_bRenderDeviceChosen = false;
 
 	IRenderContext* CGdiRenderDevice::CreateContext(void* nativeTarget, CPaintManagerUI* pManager)
 	{
@@ -667,9 +679,8 @@ namespace DuiLib {
 	{
 		if( g_pRenderDevice != NULL ) return g_pRenderDevice;
 #if DUILIB_RENDER_BACKEND == DUILIB_RENDER_D2D
-		static bool s_triedD2d = false;
-		if( !s_triedD2d ) {
-			s_triedD2d = true;
+		if( !g_bRenderDeviceChosen ) {
+			g_bRenderDeviceChosen = true;
 			if( EnableD2dRenderDevice() && g_pRenderDevice != NULL )
 				return g_pRenderDevice;
 		}
@@ -680,6 +691,7 @@ namespace DuiLib {
 	void SetRenderDevice(IRenderDevice* pDevice)
 	{
 		g_pRenderDevice = pDevice;
+		g_bRenderDeviceChosen = true;
 	}
 
 	COwnedRenderContextScope::COwnedRenderContextScope(CPaintManagerUI* pManager, void* nativeTarget)

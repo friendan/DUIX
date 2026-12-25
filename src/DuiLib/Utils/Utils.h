@@ -20,6 +20,14 @@ namespace DuiLib
 		LPCTSTR m_lpstr;
 	};
 
+	/// 解析 "a,b,c" 类属性：_tcstol 读完一个数后跳过分隔符。
+	/// 已到串尾（XML 里少写了逗号）时原地不动，不能 +1 读过结尾；后续 _tcstol 得 0。
+	inline LPTSTR DuiSkipSep(LPTSTR p)
+	{
+		if( p == NULL ) return const_cast<LPTSTR>(_T(""));
+		return (*p != _T('\0')) ? p + 1 : p;
+	}
+
 	/////////////////////////////////////////////////////////////////////////////////////
 	//
 
@@ -445,6 +453,9 @@ namespace DuiLib
 	UILIB_API bool ParseCssOverflowEnablesScroll(LPCTSTR pstrValue, bool& bEnable);
 	/// `overflow` 简写：1 值双轴；2 值按 CSS 为 overflow-x overflow-y
 	UILIB_API bool ParseCssOverflowShorthand(LPCTSTR pstrValue, bool& bEnableX, bool& bEnableY);
+	/// 取当前进程 EXE 的内嵌图标（`src="exe"` 用）：优先 PrivateExtractIcons 取 256 高清，
+	/// 失败回退 ExtractIconEx 的大小图标。成功返回 HICON，调用方负责 DestroyIcon；失败 NULL。
+	UILIB_API HICON LoadCurrentProcessAppIcon();
 
 	/////////////////////////////////////////////////////////////////////////////////////
 	//

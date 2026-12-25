@@ -1,32 +1,37 @@
 #include "StdAfx.h"
 #include "UIRemixIconIcons.h"
+#include "UIIconBlob.h"
 #include "RemixIconIconsData.h"
 
 namespace DuiLib
 {
-	const char* RemixIconIcons::GetIcon(LPCTSTR name)
+	namespace
 	{
-		if( name == NULL || *name == _T('\0') ) return NULL;
-		for( int i = 0; i < g_remixIconIconCount; ++i ) {
-			if( ::_tcscmp(name, g_remixIconIcons[i].name) == 0 )
-				return g_remixIconIcons[i].data;
+		// 惰性解压：首次访问时一次性展开整库 SVG 到常驻缓冲；此后纯内存查找。
+		CIconBlobStore& Store()
+		{
+			static CIconBlobStore s_store;
+			static const bool s_ok = s_store.Load(
+				g_remixIconIconsNames,
+				g_remixIconIconsOffsets,
+				g_remixIconIconsBlob,
+				g_remixIconIconsBlobSize,
+				g_remixIconIconsUnpackedSize,
+				g_remixIconIconCount);
+			(void)s_ok;
+			return s_store;
 		}
-		return NULL;
 	}
+
+	const char* RemixIconIcons::GetIcon(LPCTSTR name) { return Store().GetIcon(name); }
 
 	int RemixIconIcons::GetIconCount() { return g_remixIconIconCount; }
-	const wchar_t* RemixIconIcons::GetNameByIndex(int iIndex)
-	{ return (iIndex >= 0 && iIndex < g_remixIconIconCount) ? g_remixIconIcons[iIndex].name : NULL; }
-	const char* RemixIconIcons::GetDataByIndex(int iIndex)
-		{ return (iIndex >= 0 && iIndex < g_remixIconIconCount) ? g_remixIconIcons[iIndex].data : NULL; }
 
-	int RemixIconIcons::GetIndexByName(LPCTSTR name)
-	{
-		if( name == NULL || *name == _T('\0') ) return -1;
-		for( int i = 0; i < g_remixIconIconCount; ++i ) {
-			if( ::_tcscmp(name, g_remixIconIcons[i].name) == 0 )
-				return i;
-		}
-		return -1;
-	}
+	const wchar_t* RemixIconIcons::GetNameByIndex(int iIndex) { return Store().GetNameByIndex(iIndex); }
+
+	const char* RemixIconIcons::GetDataByIndex(int iIndex) { return Store().GetDataByIndex(iIndex); }
+
+	int RemixIconIcons::GetIndexByName(LPCTSTR name) { return Store().GetIndexByName(name); }
+
+	const IconEntry* RemixIconIcons::GetEntries() { return Store().GetEntries(); }
 }

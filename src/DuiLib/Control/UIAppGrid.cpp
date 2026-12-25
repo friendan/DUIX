@@ -2043,7 +2043,7 @@ namespace DuiLib
 			LPTSTR pstr = NULL;
 			szItem.cx = _tcstol(pstrValue, &pstr, 10);
 			ASSERT(pstr);
-			szItem.cy = _tcstol(pstr + 1, &pstr, 10);
+			szItem.cy = _tcstol(DuiSkipSep(pstr), &pstr, 10);
 			ASSERT(pstr);
 			SetItemSize(szItem);
 		}

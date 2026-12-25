@@ -37,8 +37,21 @@ namespace DuiLib
 	void CWebBrowserIeHost::ReleaseControl()
 	{
 		m_bCreated=false;
-		GetManager()->RemoveTranslateAccelerator(this);
-		RegisterEventHandler(FALSE);
+		if( GetManager() != NULL ) GetManager()->RemoveTranslateAccelerator(this);
+		if( m_dwCookie != 0 ) {
+			RegisterEventHandler(FALSE);
+			m_dwCookie = 0;
+		}
+		if( _pHtmlWnd2 != NULL ) {
+			_pHtmlWnd2->Release();
+			_pHtmlWnd2 = NULL;
+		}
+		if( m_pWebBrowser2 != NULL ) {
+			m_pWebBrowser2->Release();
+			m_pWebBrowser2 = NULL;
+		}
+		// 基类释放 OLE 对象与宿主窗口；不调的话 DoCreateControl 重建时旧对象泄漏
+		CActiveXUI::ReleaseControl();
 	}
 
 	CWebBrowserIeHost::~CWebBrowserIeHost()
@@ -143,6 +156,8 @@ namespace DuiLib
 		}
 		else if (riid == IID_IOleCommandTarget)
 			*ppvObject = static_cast<IOleCommandTarget*>(this);
+		else if (riid == IID_IDownloadManager)
+			*ppvObject = static_cast<IDownloadManager*>(this);
 
 		if( *ppvObject != NULL )
 			AddRef();
@@ -582,7 +597,8 @@ namespace DuiLib
 	{
 		if (m_pWebBrowser2 && lpszUrl)
 		{
-			m_pWebBrowser2->Navigate((BSTR)SysAllocString(T2BSTR(lpszUrl)),NULL,NULL,NULL,NULL);
+			CComBSTR bstrUrl(lpszUrl);
+			m_pWebBrowser2->Navigate(bstrUrl,NULL,NULL,NULL,NULL);
 		}
 	}
 
@@ -602,15 +618,12 @@ namespace DuiLib
 		*ppvObject = NULL;
 
 		if ( guidService == SID_SDownloadManager && riid == IID_IDownloadManager)
-		{
-			*ppvObject = this;
-			return S_OK;
-		}
-		if(guidService == SID_SInternetSecurityManager && riid == IID_IInternetSecurityManager) {
-			*ppvObject = this;
-			return S_OK;
-		}
-		return hr;
+			*ppvObject = static_cast<IDownloadManager*>(this);
+		else if(guidService == SID_SInternetSecurityManager && riid == IID_IInternetSecurityManager)
+			*ppvObject = static_cast<IInternetSecurityManager*>(this);
+		if( *ppvObject == NULL ) return hr;
+		AddRef();
+		return S_OK;
 	}
 
 	HRESULT CWebBrowserIeHost::RegisterEventHandler( BOOL inAdvise )
@@ -695,17 +708,22 @@ namespace DuiLib
 		if (m_pWebBrowser2)
 			hr=m_pWebBrowser2->get_Document(&pDp);
 
-		if (FAILED(hr))
+		if (FAILED(hr) || pDp == NULL)
 			return NULL;
 
 		CComQIPtr<IHTMLDocument2> pHtmlDoc2 = pDp;
+		pDp->Release();
 
 		if (pHtmlDoc2 == NULL)
 			return NULL;
 
+		if( _pHtmlWnd2 != NULL ) {
+			_pHtmlWnd2->Release();
+			_pHtmlWnd2 = NULL;
+		}
 		hr=pHtmlDoc2->get_parentWindow(&_pHtmlWnd2);
 
-		if (FAILED(hr))
+		if (FAILED(hr) || _pHtmlWnd2 == NULL)
 			return NULL;
 
 		IDispatch *pHtmlWindown = NULL;
@@ -758,32 +776,51 @@ namespace DuiLib
 
 					params.cArgs = 0;
 					params.cNamedArgs = 0;
+					params.rgvarg = NULL;
+					params.rgdispidNamedArgs = NULL;
+					for (i = 0; i < 5; i++)
+						::VariantInit(&rgvaEventInfo[i]);
 
 					// Get the document that is currently being viewed.
-					hr = pvaIn->punkVal->QueryInterface(IID_IHTMLDocument2, (void **) &pDoc);    
+					hr = E_FAIL;
+					if (pvaIn != NULL && pvaIn->vt == VT_UNKNOWN && pvaIn->punkVal != NULL)
+						hr = pvaIn->punkVal->QueryInterface(IID_IHTMLDocument2, (void **) &pDoc);
 					// Get document.parentWindow.
-					hr = pDoc->get_parentWindow(&pWindow);
-					pDoc->Release();
+					if (SUCCEEDED(hr) && pDoc != NULL) {
+						hr = pDoc->get_parentWindow(&pWindow);
+						pDoc->Release();
+					}
 					// Get the window.event object.
-					hr = pWindow->get_event(&pEventObj);
+					if (SUCCEEDED(hr) && pWindow != NULL) {
+						hr = pWindow->get_event(&pEventObj);
+						pWindow->Release();
+					}
 					// Get the error info from the window.event object.
 					for (i = 0; i < 5; i++) 
 					{  
-						// Get the property's dispID.
-						hr = pEventObj->GetIDsOfNames(IID_NULL, &rgwszNames[i], 1, 
-							LOCALE_SYSTEM_DEFAULT, &rgDispIDs[i]);
-						// Get the value of the property.
-						hr = pEventObj->Invoke(rgDispIDs[i], IID_NULL,
-							LOCALE_SYSTEM_DEFAULT,
-							DISPATCH_PROPERTYGET, &params, &rgvaEventInfo[i],
-							NULL, NULL);
+						if (pEventObj != NULL) {
+							// Get the property's dispID.
+							hr = pEventObj->GetIDsOfNames(IID_NULL, &rgwszNames[i], 1, 
+								LOCALE_SYSTEM_DEFAULT, &rgDispIDs[i]);
+							// Get the value of the property.
+							if (SUCCEEDED(hr))
+								hr = pEventObj->Invoke(rgDispIDs[i], IID_NULL,
+									LOCALE_SYSTEM_DEFAULT,
+									DISPATCH_PROPERTYGET, &params, &rgvaEventInfo[i],
+									NULL, NULL);
+						}
 						SysFreeString(rgwszNames[i]);
 					}
+					if (pEventObj != NULL) pEventObj->Release();
 
 					// At this point, you would normally alert the user with 
 					// the information about the error, which is now contained
 					// in rgvaEventInfo[]. Or, you could just exit silently.
+					for (i = 0; i < 5; i++)
+						::VariantClear(&rgvaEventInfo[i]);
 
+					hr = S_OK;
+					if (pvaOut == NULL) break;
 					(*pvaOut).vt = VT_BOOL;
 					if (fContinueRunningScripts)
 					{

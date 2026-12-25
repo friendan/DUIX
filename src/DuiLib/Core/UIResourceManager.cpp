@@ -156,6 +156,9 @@ namespace DuiLib {
 				lpStr = NULL;
 			}
 		}
+		m_mImageHashMap.RemoveAll();
+		m_mXmlHashMap.RemoveAll();
+		m_mTextResourceHashMap.RemoveAll();
 	}
 
 	BOOL CResourceManager::LoadLanguage(LPCTSTR pstrXml)
@@ -259,6 +262,7 @@ namespace DuiLib {
 				delete lpStr;
 			}
 		}
+		m_mTextResourceHashMap.RemoveAll();
 	}
 
 	

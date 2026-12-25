@@ -80,6 +80,7 @@ namespace DuiLib
 		void SyncSysButtonChrome();
 
 	protected:
+		void OnDescendantRemoving(CControlUI* pControl) override;
 		void EnsureChrome();
 		void ApplySysButtonIcons();
 		void SyncSysButtonVisibility();

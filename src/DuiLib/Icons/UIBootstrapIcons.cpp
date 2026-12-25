@@ -1,43 +1,38 @@
 #include "StdAfx.h"
 #include "UIBootstrapIcons.h"
+#include "UIIconBlob.h"
 #include "BootstrapIconsData.h"
 
 namespace DuiLib
 {
-	const char* BootstrapIcons::GetIcon(LPCTSTR name)
+	namespace
 	{
-		if( name == NULL || *name == _T('\0') ) return NULL;
-		for( int i = 0; i < g_bootstrapIconCount; ++i ) {
-			if( ::_tcscmp(name, g_bootstrapIcons[i].name) == 0 )
-				return g_bootstrapIcons[i].data;
+		// 惰性解压：首次访问时一次性展开整库 SVG 到常驻缓冲；此后纯内存查找。
+		// 静态局部变量初始化自 C++11 起线程安全，故两个 static 顺序执行即可。
+		CIconBlobStore& Store()
+		{
+			static CIconBlobStore s_store;
+			static const bool s_ok = s_store.Load(
+				g_bootstrapIconsNames,
+				g_bootstrapIconsOffsets,
+				g_bootstrapIconsBlob,
+				g_bootstrapIconsBlobSize,
+				g_bootstrapIconsUnpackedSize,
+				g_bootstrapIconCount);
+			(void)s_ok;
+			return s_store;
 		}
-		return NULL;
 	}
 
-	int BootstrapIcons::GetIconCount()
-	{
-		return g_bootstrapIconCount;
-	}
+	const char* BootstrapIcons::GetIcon(LPCTSTR name) { return Store().GetIcon(name); }
 
-	const wchar_t* BootstrapIcons::GetNameByIndex(int iIndex)
-	{
-		if( iIndex < 0 || iIndex >= g_bootstrapIconCount ) return NULL;
-		return g_bootstrapIcons[iIndex].name;
-	}
+	int BootstrapIcons::GetIconCount() { return g_bootstrapIconCount; }
 
-	const char* BootstrapIcons::GetDataByIndex(int iIndex)
-	{
-		if( iIndex < 0 || iIndex >= g_bootstrapIconCount ) return NULL;
-		return g_bootstrapIcons[iIndex].data;
-	}
+	const wchar_t* BootstrapIcons::GetNameByIndex(int iIndex) { return Store().GetNameByIndex(iIndex); }
 
-	int BootstrapIcons::GetIndexByName(LPCTSTR name)
-	{
-		if( name == NULL || *name == _T('\0') ) return -1;
-		for( int i = 0; i < g_bootstrapIconCount; ++i ) {
-			if( ::_tcscmp(name, g_bootstrapIcons[i].name) == 0 )
-				return i;
-		}
-		return -1;
-	}
+	const char* BootstrapIcons::GetDataByIndex(int iIndex) { return Store().GetDataByIndex(iIndex); }
+
+	int BootstrapIcons::GetIndexByName(LPCTSTR name) { return Store().GetIndexByName(name); }
+
+	const IconEntry* BootstrapIcons::GetEntries() { return Store().GetEntries(); }
 }

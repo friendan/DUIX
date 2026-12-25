@@ -143,6 +143,7 @@ namespace DuiLib {
 		int GetArrowReserve() const;
 		int CalcAutoWidth() const;
 		void EnsureArrowIcon();
+		void ReindexAfterSort(CControlUI* pSel);
 		static int __cdecl ItemComareFunc(void* pvlocale, const void* item1, const void* item2);
 		int __cdecl ItemComareFunc(const void* item1, const void* item2);
 
@@ -151,6 +152,9 @@ namespace DuiLib {
 		UINT_PTR m_compareData;
 
 	protected:
+		/// 收回下拉窗里的列表项并立即销毁下拉窗（增删项或析构前调用）
+		void DestroyDropWindow();
+
 		CComboWnd* m_pWindow;
 
 		int m_iCurSel;

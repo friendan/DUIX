@@ -130,6 +130,9 @@ namespace DuiLib {
 	};
 
 	// 全局默认设备（进程内单例，可替换）
+	// 未调用 SetRenderDevice 时，首次 GetRenderDevice 自动尝试 D2D，失败用 GDI；
+	// SetRenderDevice(NULL) 表示固定用 GDI。须在创建任何窗口之前设置：已有窗口的表面、
+	// 字体、图片由原设备创建，运行中切换设备不会重建它们。
 	UILIB_API IRenderDevice* GetRenderDevice();
 	UILIB_API void SetRenderDevice(IRenderDevice* pDevice);
 

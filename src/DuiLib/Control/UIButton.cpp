@@ -1140,7 +1140,6 @@ namespace DuiLib
 			|| _tcsicmp(pstrName, _T("tabler-outline")) == 0
 			|| _tcsicmp(pstrName, _T("tabler-filled")) == 0
 			|| _tcsicmp(pstrName, _T("remixicon")) == 0
-			|| _tcsicmp(pstrName, _T("twicon")) == 0
 			|| _tcsicmp(pstrName, _T("icon-src")) == 0
 			|| _tcsicmp(pstrName, _T("icon")) == 0;
 	}

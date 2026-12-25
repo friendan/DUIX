@@ -51,7 +51,7 @@ namespace DuiLib
 			, m_pRoot(NULL)
 			, m_pList(NULL)
 			, m_nDropCy(0)
-			, m_bFilter(false)
+			, m_pFilterPm(NULL)
 			, m_dwDropBg(0xFFFFFFFF)
 			, m_dwDropBd(0xDEE2E6FF)
 			, m_dwHeaderBg(0xF8F9FAFF)
@@ -82,7 +82,7 @@ namespace DuiLib
 		CVerticalLayoutUI* m_pRoot;
 		CVerticalLayoutUI* m_pList;
 		int m_nDropCy;
-		bool m_bFilter;
+		CPaintManagerUI* m_pFilterPm; // 注册过消息过滤器的宿主 PM（与 m_pOwner 是否已脱离无关）
 		DWORD m_dwDropBg;
 		DWORD m_dwDropBd;
 		DWORD m_dwHeaderBg;
@@ -284,7 +284,7 @@ namespace DuiLib
 		m_pRoot = NULL;
 		m_pList = NULL;
 		m_nDropCy = 0;
-		m_bFilter = false;
+		m_pFilterPm = NULL;
 		if( m_pOwner == NULL || m_pOwner->GetManager() == NULL ) return;
 
 		RECT rcOwner = m_pOwner->GetPos();
@@ -301,18 +301,21 @@ namespace DuiLib
 		::SetWindowPos(m_hWnd, HWND_TOPMOST, 0, 0, 0, 0,
 			SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
 
-		m_pOwner->GetManager()->AddMessageFilter(this);
-		m_bFilter = true;
+		// 显示过程中焦点变化可能已触发关闭并与宿主脱离
+		if( m_pOwner == NULL || m_pOwner->GetManager() == NULL ) return;
+		m_pFilterPm = m_pOwner->GetManager();
+		m_pFilterPm->AddMessageFilter(this);
 	}
 
 	void CEditBoxHistoryWnd::OnFinalMessage(HWND /*hWnd*/)
 	{
-		if( m_bFilter && m_pOwner != NULL && m_pOwner->GetManager() != NULL )
-			m_pOwner->GetManager()->RemoveMessageFilter(this);
-		m_bFilter = false;
-		if( m_pOwner != NULL )
+		// 弹窗由宿主窗口拥有，必先于宿主 PM 销毁，这里访问 m_pFilterPm 是安全的
+		if( m_pFilterPm != NULL )
+			m_pFilterPm->RemoveMessageFilter(this);
+		m_pFilterPm = NULL;
+		if( m_pOwner != NULL && m_pOwner->m_pHistoryWnd == this )
 			m_pOwner->m_pHistoryWnd = NULL;
-		delete this;
+		DeleteSelf();
 	}
 
 	bool CEditBoxHistoryWnd::IsPtInPopupOrOwner(POINT ptScreen) const
@@ -1079,9 +1082,13 @@ namespace DuiLib
 
 	void CEditBoxUI::CloseHistoryPopup()
 	{
-		if( m_pHistoryWnd != NULL && ::IsWindow(m_pHistoryWnd->GetHWND()) )
-			m_pHistoryWnd->Close();
+		if( m_pHistoryWnd == NULL ) return;
+		CEditBoxHistoryWnd* pWnd = m_pHistoryWnd;
 		m_pHistoryWnd = NULL;
+		// 关闭是异步的，先断开反向指针，避免本控件先析构后弹窗再回来访问
+		pWnd->m_pOwner = NULL;
+		if( ::IsWindow(pWnd->GetHWND()) )
+			pWnd->Close();
 	}
 
 	void CEditBoxUI::DismissHistoryPopup()
@@ -1128,11 +1135,13 @@ namespace DuiLib
 		if( m_pEdit != NULL && m_pEdit->IsPasswordMode() ) return;
 		if( !IsEnabled() || m_pManager == NULL ) return;
 		if( m_pHistoryWnd != NULL ) return;
-		m_pHistoryWnd = new CEditBoxHistoryWnd;
-		m_pHistoryWnd->Init(this);
-		if( m_pHistoryWnd->GetHWND() == NULL ) {
-			delete m_pHistoryWnd;
+		CEditBoxHistoryWnd* pWnd = new CEditBoxHistoryWnd;
+		m_pHistoryWnd = pWnd;
+		pWnd->Init(this);
+		if( m_pHistoryWnd != pWnd ) return; // Init 期间已被关闭，由弹窗自行释放
+		if( pWnd->GetHWND() == NULL ) {
 			m_pHistoryWnd = NULL;
+			delete pWnd;
 		}
 	}
 

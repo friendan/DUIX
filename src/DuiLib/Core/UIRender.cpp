@@ -20,7 +20,12 @@
 
 ///////////////////////////////////////////////////////////////////////////////////////
 namespace DuiLib {
-	static int g_iFontID = MAX_FONT_ID;
+	// Each style combination needs its own font id: AddFont deletes any font already using that id.
+	static TFontInfo* GetHtmlFontInfo(CPaintManagerUI* pManager, TFontInfo* pCurrent, LPCTSTR pstrFontName, int nSize, bool bBold, bool bUnderline, bool bItalic, bool bStrikeout)
+	{
+		int id = pManager->EnsureFont(pstrFontName, nSize, bBold, bUnderline, bItalic, bStrikeout);
+		return id >= 0 ? pManager->GetFontInfo(id) : pCurrent;
+	}
 
 	/////////////////////////////////////////////////////////////////////////////////////
 	//
@@ -313,7 +318,7 @@ namespace DuiLib {
 		else if(sAlign.Find(_T("bottom")) != -1)
 		{
 			rcDest.top = rcControl.bottom - szImage.cy;
-			rcDest.bottom = rcDest.top + rcDest.top;
+			rcDest.bottom = rcDest.top + szImage.cy;
 		}
 
 		::OffsetRect(&rcDest, rcPadding.left, rcPadding.top);		
@@ -1139,7 +1144,7 @@ namespace DuiLib {
 		// GDI
 		bool bAlphaChannel = false;
 		HBITMAP hBitmap = NULL;
-		int x,y,n;
+		int x = 0, y = 0, n = 0;
 		LPBYTE pImage = stbi_load_from_memory(pData, dwSize, &x, &y, &n, 4);
 		if(pImage != NULL) {
 			BITMAPINFO bmi;
@@ -1184,20 +1189,23 @@ namespace DuiLib {
 			}
 		}
 
-		// GdiPlus
+		// GdiPlus：Image 内部持有流的引用，这里的引用用完即释放（流随 Image 析构时一起释放内存）
+		Gdiplus::Image* pGdiplusImage = NULL;
 		HGLOBAL hMem = ::GlobalAlloc(GMEM_FIXED, dwSize);
-		BYTE* pMem = (BYTE*)::GlobalLock(hMem);
-		memcpy(pMem, pData, dwSize);
-		IStream* pStm = NULL;
-		::CreateStreamOnHGlobal(hMem, TRUE, &pStm);
-
-		Gdiplus::Image* pGdiplusImage = Gdiplus::Image::FromStream(pStm);
-		if(!pGdiplusImage || pGdiplusImage->GetLastStatus() != Gdiplus::Ok)
-		{
-			pGdiplusImage = NULL;
-
-			pStm->Release();
-			::GlobalUnlock(hMem);
+		if( hMem != NULL ) {
+			memcpy((BYTE*)hMem, pData, dwSize);
+			IStream* pStm = NULL;
+			if( SUCCEEDED(::CreateStreamOnHGlobal(hMem, TRUE, &pStm)) && pStm != NULL ) {
+				pGdiplusImage = Gdiplus::Image::FromStream(pStm);
+				if( pGdiplusImage != NULL && pGdiplusImage->GetLastStatus() != Gdiplus::Ok ) {
+					delete pGdiplusImage;
+					pGdiplusImage = NULL;
+				}
+				pStm->Release();
+			}
+			else {
+				::GlobalFree(hMem);
+			}
 		}
 
 		delete[] pData;
@@ -1205,6 +1213,11 @@ namespace DuiLib {
 
 		if(hBitmap == NULL && pGdiplusImage == NULL) {
 			return NULL;
+		}
+		if( hBitmap == NULL ) {
+			// stb 解不了（如 EMF/TIFF）时尺寸取 GDI+ 的
+			x = (int)pGdiplusImage->GetWidth();
+			y = (int)pGdiplusImage->GetHeight();
 		}
 
 		TImageInfo* data = new TImageInfo;
@@ -1800,9 +1813,7 @@ namespace DuiLib {
 							TFontInfo* pFontInfo = pDefFontInfo;
 							if( aFontArray.GetSize() > 0 ) pFontInfo = (TFontInfo*)aFontArray.GetAt(aFontArray.GetSize() - 1);
 							if( pFontInfo->bUnderline == false ) {
-								HFONT hFont = pManager->GetFont(pFontInfo->sFontName.GetData(), pFontInfo->iSize, pFontInfo->bBold, true, pFontInfo->bItalic, pFontInfo->bStrikeout);
-								if( hFont == NULL ) hFont = pManager->AddFont(g_iFontID, pFontInfo->sFontName.GetData(), pFontInfo->iSize, pFontInfo->bBold, true, pFontInfo->bItalic, pFontInfo->bStrikeout);
-								pFontInfo = pManager->GetFontInfo(hFont);
+								pFontInfo = GetHtmlFontInfo(pManager, pFontInfo, pFontInfo->sFontName.GetData(), pFontInfo->iSize, pFontInfo->bBold, true, pFontInfo->bItalic, pFontInfo->bStrikeout);
 								aFontArray.Add(pFontInfo);
 								pTm = &pFontInfo->tm;
 								::SelectObject(hDC, pFontInfo->hFont);
@@ -1818,9 +1829,7 @@ namespace DuiLib {
 							TFontInfo* pFontInfo = pDefFontInfo;
 							if( aFontArray.GetSize() > 0 ) pFontInfo = (TFontInfo*)aFontArray.GetAt(aFontArray.GetSize() - 1);
 							if( pFontInfo->bBold == false ) {
-								HFONT hFont = pManager->GetFont(pFontInfo->sFontName.GetData(), pFontInfo->iSize, true, pFontInfo->bUnderline, pFontInfo->bItalic, pFontInfo->bStrikeout);
-								if( hFont == NULL ) hFont = pManager->AddFont(g_iFontID, pFontInfo->sFontName.GetData(), pFontInfo->iSize, true, pFontInfo->bUnderline, pFontInfo->bItalic, pFontInfo->bStrikeout);
-								pFontInfo = pManager->GetFontInfo(hFont);
+								pFontInfo = GetHtmlFontInfo(pManager, pFontInfo, pFontInfo->sFontName.GetData(), pFontInfo->iSize, true, pFontInfo->bUnderline, pFontInfo->bItalic, pFontInfo->bStrikeout);
 								aFontArray.Add(pFontInfo);
 								pTm = &pFontInfo->tm;
 								::SelectObject(hDC, pFontInfo->hFont);
@@ -1880,9 +1889,7 @@ namespace DuiLib {
 								if( sFontAttr.Find(_T("underline")) >= 0 ) bUnderline = true;
 								if( sFontAttr.Find(_T("italic")) >= 0 ) bItalic = true;
 								if( sFontAttr.Find(_T("strikeout")) >= 0 ) bStrikeout = true;
-								HFONT hFont = pManager->GetFont(sFontName.GetData(), iFontSize, bBold, bUnderline, bItalic, bStrikeout);
-								if( hFont == NULL ) hFont = pManager->AddFont(g_iFontID, sFontName.GetData(), iFontSize, bBold, bUnderline, bItalic, bStrikeout);
-								TFontInfo* pFontInfo = pManager->GetFontInfo(hFont);
+								TFontInfo* pFontInfo = GetHtmlFontInfo(pManager, aFontArray.GetSize() > 0 ? (TFontInfo*)aFontArray.GetAt(aFontArray.GetSize() - 1) : pDefFontInfo, sFontName.GetData(), iFontSize, bBold, bUnderline, bItalic, bStrikeout);
 								aFontArray.Add(pFontInfo);
 								pTm = &pFontInfo->tm;
 								::SelectObject(hDC, pFontInfo->hFont);
@@ -1911,9 +1918,7 @@ namespace DuiLib {
 								TFontInfo* pFontInfo = pDefFontInfo;
 								if( aFontArray.GetSize() > 0 ) pFontInfo = (TFontInfo*)aFontArray.GetAt(aFontArray.GetSize() - 1);
 								if( pFontInfo->bItalic == false ) {
-									HFONT hFont = pManager->GetFont(pFontInfo->sFontName.GetData(), pFontInfo->iSize, pFontInfo->bBold, pFontInfo->bUnderline, pFontInfo->bStrikeout, true);
-									if( hFont == NULL ) hFont = pManager->AddFont(g_iFontID, pFontInfo->sFontName.GetData(), pFontInfo->iSize, pFontInfo->bBold, pFontInfo->bUnderline, pFontInfo->bStrikeout, true);
-									pFontInfo = pManager->GetFontInfo(hFont);
+									pFontInfo = GetHtmlFontInfo(pManager, pFontInfo, pFontInfo->sFontName.GetData(), pFontInfo->iSize, pFontInfo->bBold, pFontInfo->bUnderline, true, pFontInfo->bStrikeout);
 									aFontArray.Add(pFontInfo);
 									pTm = &pFontInfo->tm;
 									::SelectObject(hDC, pFontInfo->hFont);
@@ -2044,9 +2049,7 @@ namespace DuiLib {
 							TFontInfo* pFontInfo = pDefFontInfo;
 							if( aFontArray.GetSize() > 0 ) pFontInfo = (TFontInfo*)aFontArray.GetAt(aFontArray.GetSize() - 1);
 							if( pFontInfo->bUnderline == false ) {
-								HFONT hFont = pManager->GetFont(pFontInfo->sFontName.GetData(), pFontInfo->iSize, pFontInfo->bBold, true, pFontInfo->bItalic, pFontInfo->bStrikeout);
-								if( hFont == NULL ) hFont = pManager->AddFont(g_iFontID, pFontInfo->sFontName.GetData(), pFontInfo->iSize, pFontInfo->bBold, true, pFontInfo->bItalic, pFontInfo->bStrikeout);
-								pFontInfo = pManager->GetFontInfo(hFont);
+								pFontInfo = GetHtmlFontInfo(pManager, pFontInfo, pFontInfo->sFontName.GetData(), pFontInfo->iSize, pFontInfo->bBold, true, pFontInfo->bItalic, pFontInfo->bStrikeout);
 								aFontArray.Add(pFontInfo);
 								pTm = &pFontInfo->tm;
 								::SelectObject(hDC, pFontInfo->hFont);

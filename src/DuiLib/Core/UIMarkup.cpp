@@ -218,6 +218,8 @@ bool CMarkup::Load(LPCTSTR pstrXML)
 
 bool CMarkup::LoadFromMem(BYTE* pByte, DWORD dwSize, int encoding)
 {
+    // 复用同一个 CMarkup 再次加载：不先释放的话旧文本泄漏，新元素还会接在旧元素表后面
+    Release();
 #ifdef _UNICODE
     if (encoding == XMLFILE_ENCODING_UTF8)
     {

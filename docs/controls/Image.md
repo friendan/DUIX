@@ -24,11 +24,31 @@
 
 | 属性 | 说明 |
 |------|------|
-| `src` / `url` | 图片路径（支持 `url(...)`） |
+| `src` / `url` | 图片路径（支持 `url(...)`）；特殊值 `exe` = 当前程序图标，见下节 |
 | `object-fit` | `fill`（默认）/ `contain` / `cover` / `none` / `scale-down` |
 | `border-radius` | 圆角裁剪（基类 DoPaint round clip） |
 | `padding` / `margin` | 盒模型（继承） |
 | `background-color` | 无图或 contain 留白时的底色 |
+
+### `src="exe"`：显示当前程序图标
+
+`src` 的特殊值，直接取**当前进程 EXE 的内嵌图标**，不必再往 skin 目录拷一份 `.ico`。换图标只改 `.rc`，skin 无需同步。
+
+```xml
+<!-- 标题栏图标：与 Windows 原生行为一致 -->
+<Img src="exe" width="16" height="16" object-fit="contain" />
+```
+
+行为要点：
+
+- **取图顺序**：`PrivateExtractIcons` 取 256×256 幅面 → 失败回退 `ExtractIconEx` 的大/小图标。256 幅面下采样到小尺寸比外壳 48px 缓存更清晰。
+- **按档位缓存**：目标边长取控件内容区（去 `padding`）较大边，量化到 `16/24/32/48/64/96/128/256` 八档。同一档位复用同一张位图，窗口缩放不会每帧重新栅格化。
+- **不参与着色**：图标保留 EXE 内原始配色，`color` / `color-*` 对 `src="exe"` 无效。
+- **判定为保留字**：`src` 值等于 `exe`（不分大小写）时走此分支，不再当作文件名去资源目录查找。若确有名为 `exe` 的图片文件，请改用 `./exe` 或完整路径。
+
+C++ 等价调用：`CImageUI` 无专用方法，直接 `SetSrc(_T("exe"))`。
+
+实现见 `CImageUI::ResolveExeIcon()`（`src/DuiLib/Control/UIImage.cpp`）；取图标的公共函数为 `DuiLib::LoadCurrentProcessAppIcon()`（`src/DuiLib/Utils/Utils.h`），`SvgBox` 的同名功能也复用它。
 
 ### Img — 非标准
 

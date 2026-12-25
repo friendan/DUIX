@@ -27,7 +27,11 @@ namespace DuiLib
 	CContainerUI::~CContainerUI()
 	{
 		m_bDelayedDestroy = false;
-		RemoveAll();
+		// 自身析构不走 RemoveAll：不向父链发 OnDescendantRemoving（父链可能已在析构）
+		for( int it = 0; it < m_items.GetSize(); it++ ) {
+			DestroyChild(static_cast<CControlUI*>(m_items[it]));
+		}
+		m_items.Empty();
 		if( m_pVerticalScrollBar ) {
 			delete m_pVerticalScrollBar;
 			m_pVerticalScrollBar = NULL;
@@ -69,6 +73,8 @@ namespace DuiLib
 
 	bool CContainerUI::SetItemIndex(CControlUI* pControl, int iIndex)
 	{
+		// 先移除再插入：目标下标须在移除后的有效范围内，否则控件会丢
+		if( iIndex < 0 || iIndex >= m_items.GetSize() ) return false;
 		for( int it = 0; it < m_items.GetSize(); it++ ) {
 			if( static_cast<CControlUI*>(m_items[it]) == pControl ) {
 				if( m_nUpdateLock == 0 ) NeedUpdate();
@@ -94,8 +100,9 @@ namespace DuiLib
 			// XML 首次挂载走 AttachDialog→ApplyToExistingManager；运行时 Add 需补 chrome / var
 			CThemeManager::GetInstance()->ApplyChromeToControl(pControl);
 		}
-		if( IsVisible() && m_nUpdateLock == 0 ) NeedUpdate();
-		else pControl->SetInternVisible(false);
+		// SuspendLayout 只推迟布局，不能把子控件藏起来（ResumeLayout 不会再恢复）
+		if( !IsVisible() ) pControl->SetInternVisible(false);
+		else if( m_nUpdateLock == 0 ) NeedUpdate();
 		return m_items.Add(pControl);   
 	}
 
@@ -107,8 +114,8 @@ namespace DuiLib
 			m_pManager->InitControls(pControl, this);
 			CThemeManager::GetInstance()->ApplyChromeToControl(pControl);
 		}
-		if( IsVisible() && m_nUpdateLock == 0 ) NeedUpdate();
-		else pControl->SetInternVisible(false);
+		if( !IsVisible() ) pControl->SetInternVisible(false);
+		else if( m_nUpdateLock == 0 ) NeedUpdate();
 		return m_items.InsertAt(iIndex, pControl);
 	}
 
@@ -118,6 +125,7 @@ namespace DuiLib
 
 		for( int it = 0; it < m_items.GetSize(); it++ ) {
 			if( static_cast<CControlUI*>(m_items[it]) == pControl ) {
+				NotifyDescendantRemoving(pControl);
 				if( m_nUpdateLock == 0 ) NeedUpdate();
 				DestroyChild(pControl);
 				return m_items.Remove(it);
@@ -138,6 +146,9 @@ namespace DuiLib
 
 	void CContainerUI::RemoveAll()
 	{
+		for( int it = 0; it < m_items.GetSize(); it++ ) {
+			NotifyDescendantRemoving(static_cast<CControlUI*>(m_items[it]));
+		}
  		for( int it = 0; it < m_items.GetSize(); it++ ) {
 			DestroyChild(static_cast<CControlUI*>(m_items[it]));
 		}
@@ -824,7 +835,7 @@ namespace DuiLib
 			m_sVerticalScrollBarStyle = pstrValue;
 			EnableScrollBar(TRUE, GetHorizontalScrollBar() != NULL);
 			if( GetVerticalScrollBar() ) {
-				LPCTSTR pStyle = m_pManager->GetStyle(m_sVerticalScrollBarStyle.GetData());
+				LPCTSTR pStyle = m_pManager ? m_pManager->GetStyle(m_sVerticalScrollBarStyle.GetData()) : NULL;
 				if( pStyle ) {
 					GetVerticalScrollBar()->ApplyAttributeList(pStyle);
 				}
@@ -839,9 +850,9 @@ namespace DuiLib
 		}
 		else if( _tcsicmp(pstrName, _T("h-scrollbar-style")) == 0 ) {
 			m_sHorizontalScrollBarStyle = pstrValue;
-			EnableScrollBar(TRUE, GetHorizontalScrollBar() != NULL);
+			EnableScrollBar(GetVerticalScrollBar() != NULL, TRUE);
 			if( GetHorizontalScrollBar() ) {
-				LPCTSTR pStyle = m_pManager->GetStyle(m_sHorizontalScrollBarStyle.GetData());
+				LPCTSTR pStyle = m_pManager ? m_pManager->GetStyle(m_sHorizontalScrollBarStyle.GetData()) : NULL;
 				if( pStyle ) {
 					GetHorizontalScrollBar()->ApplyAttributeList(pStyle);
 				}
@@ -1280,6 +1291,38 @@ namespace DuiLib
 			m_pManager->AddDelayedCleanup(pControl);
 		else
 			delete pControl;
+	}
+
+	void CContainerUI::NotifyDescendantRemoving(CControlUI* pControl)
+	{
+		if( pControl == NULL ) return;
+		for( CControlUI* p = this; p != NULL; p = p->GetParent() ) {
+			CContainerUI* pContainer = static_cast<CContainerUI*>(p->GetInterface(DUI_CTR_CONTAINER));
+			if( pContainer != NULL ) pContainer->OnDescendantRemoving(pControl);
+		}
+	}
+
+	void CContainerUI::OnDescendantRemoving(CControlUI* /*pControl*/)
+	{
+	}
+
+	static bool SubtreeContains(CControlUI* pRoot, CControlUI* pControl)
+	{
+		if( pRoot == pControl ) return true;
+		CContainerUI* pContainer = static_cast<CContainerUI*>(pRoot->GetInterface(DUI_CTR_CONTAINER));
+		if( pContainer == NULL ) return false;
+		for( int i = 0; i < pContainer->GetCount(); ++i ) {
+			CControlUI* pChild = pContainer->GetItemAt(i);
+			if( pChild != NULL && SubtreeContains(pChild, pControl) ) return true;
+		}
+		return false;
+	}
+
+	bool CContainerUI::IsSelfOrDescendant(CControlUI* pControl, CControlUI* pAncestor)
+	{
+		if( pControl == NULL || pAncestor == NULL ) return false;
+		// 不走父链：挂到 manager 前 Add 不设置父指针，摘下后再加到未挂载容器的父指针也是旧的
+		return SubtreeContains(pAncestor, pControl);
 	}
 
 	void CContainerUI::SuspendLayout()

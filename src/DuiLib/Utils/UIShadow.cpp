@@ -40,10 +40,16 @@ CShadowUI::CShadowUI(void)
 	m_rcShadowCorner.top = 8;
 	m_rcShadowCorner.right = 8;
 	m_rcShadowCorner.bottom = 8;
+	m_pManager = NULL;
 }
 
 CShadowUI::~CShadowUI(void)
 {
+}
+
+HWND CShadowUI::GetParentWnd() const
+{
+	return m_pManager != NULL ? m_pManager->GetPaintWindow() : NULL;
 }
 
 bool CShadowUI::Initialize(HINSTANCE hInstance)
@@ -84,10 +90,14 @@ void CShadowUI::Create(CPaintManagerUI* pPaintManager)
 	// Already initialized
 	_ASSERT(CPaintManagerUI::GetInstance() != INVALID_HANDLE_VALUE);
 	_ASSERT(pPaintManager != NULL);
+	if( pPaintManager == NULL ) return;
+	// 重复 Create：再子类化一次会把 ParentProc 自己记成原窗口过程，CallWindowProc 无限递归
+	if( m_hWnd != NULL && ::IsWindow(m_hWnd) ) return;
+	HWND hParentWnd = pPaintManager->GetPaintWindow();
+	if( hParentWnd == NULL ) return;
+	// 每个窗口只能挂一个阴影
+	if( GetShadowMap().find(hParentWnd) != GetShadowMap().end() ) return;
 	m_pManager = pPaintManager;
-	HWND hParentWnd = m_pManager->GetPaintWindow();
-	// Add parent window - shadow pair to the map
-	_ASSERT(GetShadowMap().find(hParentWnd) == GetShadowMap().end());	// Only one shadow for each window
 	GetShadowMap()[hParentWnd] = this;
 
 	// Determine the initial show state of shadow according to parent window's state
@@ -102,7 +112,10 @@ void CShadowUI::Create(CPaintManagerUI* pPaintManager)
 		WS_POPUP,
 		CW_USEDEFAULT, 0, 0, 0, NULL, NULL, CPaintManagerUI::GetInstance(), NULL);
 
-	if( m_hWnd == NULL ) return;
+	if( m_hWnd == NULL ) {
+		GetShadowMap().erase(hParentWnd);
+		return;
+	}
 
 	if(!(WS_VISIBLE & lParentStyle))	// Parent invisible
 		m_Status = SS_ENABLED;
@@ -317,6 +330,7 @@ void GetLastErrorMessage()
 void CShadowUI::Update(HWND hParent)
 {
 	if(!m_bIsShowShadow || !(m_Status & SS_VISABLE)) return;
+	if(hParent == NULL || m_pManager == NULL) return;
 	RECT WndRect;
 	GetWindowRect(hParent, &WndRect);
 	int nShadWndWid;
@@ -331,6 +345,7 @@ void CShadowUI::Update(HWND hParent)
 		nShadWndWid = WndRect.right - WndRect.left + m_nSize * 2;
 		nShadWndHei = WndRect.bottom - WndRect.top + m_nSize * 2;
 	}
+	if (nShadWndWid <= 0 || nShadWndHei <= 0) return;
 		
 	// Create the alpha blending bitmap
 	BITMAPINFO bmi;        // bitmap header
@@ -342,26 +357,30 @@ void CShadowUI::Update(HWND hParent)
 	bmi.bmiHeader.biBitCount = 32;         // four 8-bit components
 	bmi.bmiHeader.biCompression = BI_RGB;
 	bmi.bmiHeader.biSizeImage = nShadWndWid * nShadWndHei * 4;
-	BYTE *pvBits;          // pointer to DIB section
+	BYTE *pvBits = NULL;   // pointer to DIB section
 	HBITMAP hbitmap = CreateDIBSection(NULL, &bmi, DIB_RGB_COLORS, (void **)&pvBits, NULL, 0);
-	if (hbitmap == NULL) {
+	if (hbitmap == NULL || pvBits == NULL) {
 		GetLastErrorMessage();
+		if (hbitmap != NULL) DeleteObject(hbitmap);
+		return;
 	}
 
 	HDC hMemDC = CreateCompatibleDC(NULL);
 	if (hMemDC == NULL) {
 		GetLastErrorMessage();
+		DeleteObject(hbitmap);
+		return;
 	}
 	HBITMAP hOriBmp = (HBITMAP)SelectObject(hMemDC, hbitmap);
-	if (GetLastError()!=0) {
-		GetLastErrorMessage();
-	}
 	if (m_bIsImageMode) {
+		ZeroMemory(pvBits, bmi.bmiHeader.biSizeImage);
 		RECT rcPaint = {0, 0, nShadWndWid, nShadWndHei};
 		const TDrawInfo* pDrawInfo = m_pManager->GetDrawInfo(m_sShadowImage.GetData(), _T(""));
-		if(pDrawInfo != NULL) {
-			const TImageInfo* data = m_pManager->GetImageEx(pDrawInfo->sImageName.GetData(), pDrawInfo->sResType.GetData(), pDrawInfo->dwMask, pDrawInfo->bHSL, pDrawInfo->bGdiplus);
-			if( !data ) return;    
+		const TImageInfo* data = NULL;
+		if (pDrawInfo != NULL)
+			data = m_pManager->GetImageEx(pDrawInfo->sImageName.GetData(), pDrawInfo->sResType.GetData(), pDrawInfo->dwMask, pDrawInfo->bHSL, pDrawInfo->bGdiplus);
+		// 图片加载失败：画透明，仍走下面的 UpdateLayeredWindow 与资源释放
+		if (data != NULL) {
 			RECT rcBmpPart = {0};
 			rcBmpPart.right = data->nX;
 			rcBmpPart.bottom = data->nY;
@@ -664,7 +683,7 @@ void CShadowUI::DisableShadow(bool bDisable)
 		}
 		else {
 			// Determine the initial show state of shadow according to parent window's state
-			LONG lParentStyle = GetWindowLongPtr(GetParent(m_hWnd), GWL_STYLE);
+			LONG lParentStyle = GetWindowLongPtr(GetParentWnd(), GWL_STYLE);
 
 			if (!(WS_VISIBLE & lParentStyle))	// Parent invisible
 				m_Status = SS_ENABLED;
@@ -676,7 +695,7 @@ void CShadowUI::DisableShadow(bool bDisable)
 
 			if ((WS_VISIBLE & lParentStyle) && !((WS_MAXIMIZE | WS_MINIMIZE) & lParentStyle)) {
 				::ShowWindow(m_hWnd, SW_SHOWNOACTIVATE);
-				Update(GetParent(m_hWnd));
+				Update(GetParentWnd());
 			}
 		}
 	}
@@ -695,7 +714,7 @@ bool CShadowUI::SetSize(int NewSize)
 
 	m_nSize = (signed char)NewSize;
 	if(m_hWnd != NULL && (SS_VISABLE & m_Status))
-		Update(GetParent(m_hWnd));
+		Update(GetParentWnd());
 	return true;
 }
 
@@ -706,7 +725,7 @@ bool CShadowUI::SetSharpness(unsigned int NewSharpness)
 
 	m_nSharpness = (unsigned char)NewSharpness;
 	if(m_hWnd != NULL && (SS_VISABLE & m_Status))
-		Update(GetParent(m_hWnd));
+		Update(GetParentWnd());
 	return true;
 }
 
@@ -717,7 +736,7 @@ bool CShadowUI::SetDarkness(unsigned int NewDarkness)
 
 	m_nDarkness = (unsigned char)NewDarkness;
 	if(m_hWnd != NULL && (SS_VISABLE & m_Status))
-		Update(GetParent(m_hWnd));
+		Update(GetParentWnd());
 	return true;
 }
 
@@ -730,7 +749,7 @@ bool CShadowUI::SetPosition(int NewXOffset, int NewYOffset)
 	m_nxOffset = (signed char)NewXOffset;
 	m_nyOffset = (signed char)NewYOffset;
 	if(m_hWnd != NULL && (SS_VISABLE & m_Status))
-		Update(GetParent(m_hWnd));
+		Update(GetParentWnd());
 
 	return true;
 }
@@ -739,7 +758,7 @@ bool CShadowUI::SetColor(COLORREF NewColor)
 {
 	m_Color = NewColor;
 	if(m_hWnd != NULL && (SS_VISABLE & m_Status))
-		Update(GetParent(m_hWnd));
+		Update(GetParentWnd());
 
 	return true;
 }
@@ -752,7 +771,7 @@ bool CShadowUI::SetImage(LPCTSTR szImage)
 	m_bIsImageMode = true;
 	m_sShadowImage = szImage;
 	if(m_hWnd != NULL && (SS_VISABLE & m_Status))
-		Update(GetParent(m_hWnd));
+		Update(GetParentWnd());
 
 	return true;
 }
@@ -763,7 +782,7 @@ bool CShadowUI::SetShadowCorner(RECT rcCorner)
 
 	m_rcShadowCorner = rcCorner;
 	if(m_hWnd != NULL && (SS_VISABLE & m_Status)) {
-		Update(GetParent(m_hWnd));
+		Update(GetParentWnd());
 	}
 
 	return true;

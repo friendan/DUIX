@@ -23,13 +23,15 @@ namespace DuiLib {
 
 	public:
 		CListExUI();
+		~CListExUI();
 
-		LPCTSTR GetClass() const;
-		UINT GetControlFlags() const;
-		LPVOID GetInterface(LPCTSTR pstrName);
+		LPCTSTR GetClass() const override;
+		UINT GetControlFlags() const override;
+		LPVOID GetInterface(LPCTSTR pstrName) override;
+		void SetManager(CPaintManagerUI* pManager, CControlUI* pParent, bool bInit = true) override;
 
 	public: 
-		virtual void DoEvent(TEventUI& event);
+		void DoEvent(TEventUI& event) override;
 
 	public:
 		void InitListCtrl();
@@ -39,16 +41,16 @@ namespace DuiLib {
 		CComboBoxUI*	m_pComboBoxUI;
 
 	public:
-		virtual BOOL CheckColumEditable(int nColum);
-		virtual CRichEditUI* GetEditUI();
+		BOOL CheckColumEditable(int nColum) override;
+		CRichEditUI* GetEditUI() override;
 
-		virtual BOOL CheckColumComboBoxable(int nColum);
-		virtual CComboBoxUI* GetComboBoxUI();
+		BOOL CheckColumComboBoxable(int nColum) override;
+		CComboBoxUI* GetComboBoxUI() override;
 
 		virtual BOOL CheckColumCheckBoxable(int nColum);
 
 	public:
-		virtual void Notify(TNotifyUI& msg);
+		void Notify(TNotifyUI& msg) override;
 		BOOL	m_bAddMessageFilter;
 		int		m_nRow,m_nColum;
 		void	SetEditRowAndColum(int nRow,int nColum) { m_nRow = nRow; m_nColum = nColum; };

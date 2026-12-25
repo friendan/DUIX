@@ -483,8 +483,7 @@ namespace DuiLib
 			|| _tcsicmp(pstrName, _T("lucide")) == 0
 			|| _tcsicmp(pstrName, _T("tabler-outline")) == 0
 			|| _tcsicmp(pstrName, _T("tabler-filled")) == 0
-			|| _tcsicmp(pstrName, _T("remixicon")) == 0
-			|| _tcsicmp(pstrName, _T("twicon")) == 0 )
+			|| _tcsicmp(pstrName, _T("remixicon")) == 0 )
 			return true;
 		return false;
 	}
@@ -926,19 +925,15 @@ namespace DuiLib
 		if(!pControl->GetFolderButton()->IsVisible()) nFolderWidth = 0;
 		pControl->GetFolderButton()->SetMargin(CDuiBox(0, 0, 0, nLevel * nFolderWidth));
 
-		if(pControl->GetCountChild() > 0) {
-			int nCount = pControl->GetCountChild();
-			for(int nIndex = 0; nIndex < nCount; nIndex++) {
-				CTreeNodeUI* pNode = pControl->GetChildNode(nIndex);
-				if(pNode)
-					return AddAt(pNode,iIndex+1);
-			}
+		long nNext = iIndex + 1;
+		int nCount = pControl->GetCountChild();
+		for(int nIndex = 0; nIndex < nCount; nIndex++) {
+			CTreeNodeUI* pNode = pControl->GetChildNode(nIndex);
+			if(pNode == NULL) continue;
+			nNext = AddAt(pNode, (int)nNext);
+			if(nNext < 0) return -1;
 		}
-		else {
-			return iIndex + 1;
-		}
-
-		return -1;
+		return nNext;
 	}
 
 	//************************************
@@ -984,6 +979,12 @@ namespace DuiLib
 	//************************************
 	bool CTreeViewUI::Remove( CTreeNodeUI* pControl )
 	{
+		if(pControl == NULL) return false;
+		// 非顶层节点：交给父节点摘除（从父的 mTreeNodes 移除后会再回调本函数删列表项）
+		CTreeNodeUI* pParent = pControl->GetParentNode();
+		if(pParent != NULL && pParent->GetTreeNodes().Find(pControl) >= 0)
+			return pParent->RemoveAt(pControl);
+
 		if(pControl->GetCountChild() > 0) {
 			int nCount = pControl->GetCountChild();
 			for(int nIndex = nCount - 1; nIndex >= 0; nIndex--) {
@@ -1005,9 +1006,10 @@ namespace DuiLib
 	//************************************
 	bool CTreeViewUI::RemoveAt( int iIndex )
 	{
-		CTreeNodeUI* pItem = (CTreeNodeUI*)GetItemAt(iIndex);
-		Remove(pItem);
-		return TRUE;
+		CControlUI* pControl = GetItemAt(iIndex);
+		CTreeNodeUI* pItem = pControl ? static_cast<CTreeNodeUI*>(pControl->GetInterface(_T("TreeNode"))) : NULL;
+		if(pItem == NULL) return false;
+		return Remove(pItem);
 	}
 
 	void CTreeViewUI::RemoveAll()

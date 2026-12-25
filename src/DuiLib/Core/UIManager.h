@@ -303,6 +303,36 @@ namespace DuiLib {
 	//
 	typedef CControlUI* (*LPCREATECONTROL)(LPCTSTR pstrType);
 
+	/// 栈上的分发帧：标记“对象正在处理消息”。对象若在帧内被析构，
+	/// 由其析构函数调用 MarkOwnerDead，帧退出时便不再回写已释放的内存。
+	class CDispatchGuard
+	{
+	public:
+		explicit CDispatchGuard(CDispatchGuard*& pTop) : m_ppTop(&pTop), m_pPrev(pTop), m_bOwnerDead(false) { pTop = this; }
+		~CDispatchGuard() { Leave(); }
+
+		void Leave()
+		{
+			if( m_ppTop != NULL && !m_bOwnerDead ) *m_ppTop = m_pPrev;
+			m_ppTop = NULL;
+		}
+		bool IsOwnerDead() const { return m_bOwnerDead; }
+		bool IsOutermost() const { return m_pPrev == NULL; }
+
+		static void MarkOwnerDead(CDispatchGuard* pTop)
+		{
+			for( ; pTop != NULL; pTop = pTop->m_pPrev ) pTop->m_bOwnerDead = true;
+		}
+
+	private:
+		CDispatchGuard(const CDispatchGuard&);
+		CDispatchGuard& operator=(const CDispatchGuard&);
+
+		CDispatchGuard** m_ppTop;
+		CDispatchGuard* m_pPrev;
+		bool m_bOwnerDead;
+	};
+
 	class UILIB_API CPaintManagerUI : public CIDropTarget
 	{
 	public:
@@ -528,6 +558,25 @@ namespace DuiLib {
 		void SetDragDrop(IDragDropUI* pDragDrop);
 		virtual bool OnDrop(FORMATETC* pFmtEtc, STGMEDIUM& medium,DWORD *pdwEffect);
 
+		/// 分发作用域：存活期间本 PM 的延迟删除只登记、不执行，避免回调里开模态循环时
+		/// 把仍在调用栈上的控件删掉；最外层作用域退出后再投递清理。
+		/// 控件内部若自行进入模态循环、返回后还要访问 this，应在栈上放一个。
+		class UILIB_API CDispatchScope
+		{
+		public:
+			explicit CDispatchScope(CPaintManagerUI* pManager);
+			~CDispatchScope();
+			/// 作用域内 PM 已被销毁（其控件也已不存在）
+			bool IsManagerDead() const { return m_guard.IsOwnerDead(); }
+			bool IsOutermost() const { return m_guard.IsOutermost(); }
+		private:
+			CDispatchScope(const CDispatchScope&);
+			CDispatchScope& operator=(const CDispatchScope&);
+			CPaintManagerUI* m_pManager;
+			CDispatchGuard* m_pUnusedTop;
+			CDispatchGuard m_guard;
+		};
+
 		bool IsValid();
 		bool AttachDialog(CControlUI* pControl);
 		bool InitControls(CControlUI* pControl, CControlUI* pParent = NULL);
@@ -582,6 +631,12 @@ namespace DuiLib {
 		bool AddPostPaint(CControlUI* pControl);
 		bool RemovePostPaint(CControlUI* pControl);
 		bool SetPostPaintIndex(CControlUI* pControl, int iIndex);
+
+		// 不在控件树里的内嵌控件（如 Button 的加载圈）若会投递 UIMSG_*_TICK，须登记后
+		// IsControlAlive 才认它存活；控件析构（ReapObjects）时自动注销
+		void AddAliveControl(CControlUI* pControl);
+		void RemoveAliveControl(CControlUI* pControl);
+		bool IsAliveControlRegistered(CControlUI* pControl) const;
 
 		int GetNativeWindowCount() const;
 		RECT GetNativeWindowRect(HWND hChildWnd);
@@ -640,6 +695,7 @@ namespace DuiLib {
 		/// 到达即对悬垂指针虚调用（UAF）。分发前用此方法判活：遍历本 PM 控件树仅比较地址、
 		/// 不解引用目标。已摘树/已析构/从属他 PM 一律判死，消息丢弃（UIEVENT_TIMER 为周期事件，
 		/// 丢一拍无害；且控件销毁前必先摘树，摘树即视为死亡窗口）。
+		/// 另认 AddAliveControl 登记过的内嵌控件。
 		bool IsControlAlive(CControlUI* pControl) const;
 		static CControlUI* CALLBACK __FindControlFromPtr(CControlUI* pThis, LPVOID pData);
 		static CControlUI* CALLBACK __FindControlFromClass(CControlUI* pThis, LPVOID pData);
@@ -649,6 +705,8 @@ namespace DuiLib {
 		static void AdjustSharedImagesHSL();
 		void AdjustImagesHSL();
 		void PostAsyncNotify();
+		void HideDeferredCleanup();
+		UINT AllocWinTimerID();
 		void ApplyDefaultWindowBackgroundColor();
 		void ApplyDefaultWindowBackgroundImage();
 		bool InstallWindowBackgroundHBitmap(HBITMAP hBmp, int w, int h, bool bAlpha);
@@ -731,6 +789,8 @@ namespace DuiLib {
 		bool m_bIsPainting;
 		bool m_bUsedVirtualWnd;
 		bool m_bAsyncNotifyPosted;
+		CDispatchGuard* m_pDispatchTop;	// 非空表示有分发在栈上
+		int m_nCleanupHidden;			// m_aDelayedCleanup 中已隐藏、等待删除的个数
 
 
 		//
@@ -740,6 +800,7 @@ namespace DuiLib {
 		CStdPtrArray m_aPreMessageFilters;
 		CStdPtrArray m_aMessageFilters;
 		CStdPtrArray m_aPostPaintControls;
+		CStdPtrArray m_aAliveControls;
 		CStdPtrArray m_aNativeWindow;
 		CStdPtrArray m_aNativeWindowControl;
 		CStdPtrArray m_aDelayedCleanup;

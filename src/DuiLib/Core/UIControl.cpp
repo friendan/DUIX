@@ -122,6 +122,7 @@ namespace DuiLib {
 		m_nOpacity(255),
 		m_bOpacityInherit(true),
 		m_bOpacityPropagate(true),
+		m_bMemBkImage(false),
 		m_iWallpaperBleed(-1),
 		m_nPaintBackgroundDepth(0),
 		m_nBorderWidth(0),
@@ -154,7 +155,14 @@ namespace DuiLib {
 	{
 		if( OnDestroy ) OnDestroy(this);
 		RemoveAllCustomAttribute();	
-		if( m_pManager != NULL ) m_pManager->ReapObjects(this);
+		if( m_pManager != NULL ) {
+			if( m_bMemBkImage ) {
+				CDuiString sKey;
+				sKey.Format(_T("_dui_ctrl_bg_%p"), this);
+				m_pManager->RemoveImage(sKey.GetData(), false);
+			}
+			m_pManager->ReapObjects(this);
+		}
 	}
 
 	CDuiString CControlUI::GetName() const
@@ -639,6 +647,7 @@ namespace DuiLib {
 			::DeleteObject(hBmp);
 			return false;
 		}
+		m_bMemBkImage = true;
 		SetBackgroundImage(sKey.GetData());
 		return true;
 	}
@@ -658,6 +667,7 @@ namespace DuiLib {
 			::DeleteObject(hBmp);
 			return false;
 		}
+		m_bMemBkImage = true;
 		SetBackgroundImage(sKey.GetData());
 		return true;
 	}
@@ -680,6 +690,7 @@ namespace DuiLib {
 			::DeleteObject(hBmp);
 			return false;
 		}
+		m_bMemBkImage = true;
 		SetBackgroundImage(sKey.GetData());
 		return true;
 	}
@@ -2059,7 +2070,12 @@ namespace DuiLib {
 		if(m_pManager != NULL && ( _tcsicmp(pstrName, _T("style")) == 0 || _tcsicmp(pstrName, _T("class")) == 0 )) {
 			LPCTSTR pStyle = m_pManager->GetStyle(pstrValue);
 			if( pStyle != NULL) {
+				// 样式里再引用自己（或 A→B→A）会无限递归直到栈溢出；嵌套超过上限的引用直接忽略
+				static int s_nStyleDepth = 0;
+				if( s_nStyleDepth >= 16 ) return;
+				++s_nStyleDepth;
 				ApplyAttributeList(pStyle);
+				--s_nStyleDepth;
 				return;
 			}
 		}
@@ -2080,9 +2096,9 @@ namespace DuiLib {
 				TPercentInfo piAbsolutePercent = { 0 };
 				LPTSTR pstr = NULL;
 				piAbsolutePercent.left = _tcstod(pstrValue, &pstr);  ASSERT(pstr);
-				piAbsolutePercent.top = _tcstod(pstr + 1, &pstr);    ASSERT(pstr);
-				piAbsolutePercent.right = _tcstod(pstr + 1, &pstr);  ASSERT(pstr);
-				piAbsolutePercent.bottom = _tcstod(pstr + 1, &pstr); ASSERT(pstr);
+				piAbsolutePercent.top = _tcstod(DuiSkipSep(pstr), &pstr);    ASSERT(pstr);
+				piAbsolutePercent.right = _tcstod(DuiSkipSep(pstr), &pstr);  ASSERT(pstr);
+				piAbsolutePercent.bottom = _tcstod(DuiSkipSep(pstr), &pstr); ASSERT(pstr);
 				SetAbsolutePercent(piAbsolutePercent);
 				SetAbsolute(true);
 			}
@@ -2264,9 +2280,9 @@ namespace DuiLib {
 				RECT rcBorder = { 0 };
 				LPTSTR pstr = NULL;
 				rcBorder.left = _tcstol(pstrValue, &pstr, 10);  ASSERT(pstr);
-				rcBorder.top = _tcstol(pstr + 1, &pstr, 10);    ASSERT(pstr);
-				rcBorder.right = _tcstol(pstr + 1, &pstr, 10);  ASSERT(pstr);
-				rcBorder.bottom = _tcstol(pstr + 1, &pstr, 10); ASSERT(pstr);
+				rcBorder.top = _tcstol(DuiSkipSep(pstr), &pstr, 10);    ASSERT(pstr);
+				rcBorder.right = _tcstol(DuiSkipSep(pstr), &pstr, 10);  ASSERT(pstr);
+				rcBorder.bottom = _tcstol(DuiSkipSep(pstr), &pstr, 10); ASSERT(pstr);
 				SetBorderWidth(rcBorder);
 			}
 		}
@@ -2500,9 +2516,9 @@ namespace DuiLib {
 			RECT rc = { 0 };
 			LPTSTR pstr = NULL;
 			rc.left = _tcstol(pstrValue, &pstr, 10);  ASSERT(pstr);
-			rc.top = _tcstol(pstr + 1, &pstr, 10);    ASSERT(pstr);
-			rc.right = _tcstol(pstr + 1, &pstr, 10);  ASSERT(pstr);
-			rc.bottom = _tcstol(pstr + 1, &pstr, 10); ASSERT(pstr);
+			rc.top = _tcstol(DuiSkipSep(pstr), &pstr, 10);    ASSERT(pstr);
+			rc.right = _tcstol(DuiSkipSep(pstr), &pstr, 10);  ASSERT(pstr);
+			rc.bottom = _tcstol(DuiSkipSep(pstr), &pstr, 10); ASSERT(pstr);
 			SetWindowSizeBox(rc);
 		}
 		else if( _tcsicmp(pstrName, _T("kind")) == 0 ) {

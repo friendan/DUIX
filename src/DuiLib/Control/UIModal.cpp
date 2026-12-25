@@ -82,7 +82,7 @@ namespace DuiLib {
 
 		LPCTSTR GetWindowClassName() const { return _T("DuiModalBackdropWnd"); }
 		UINT GetClassStyle() const { return 0; }
-		void OnFinalMessage(HWND /*hWnd*/) { delete this; }
+		void OnFinalMessage(HWND /*hWnd*/) { DeleteSelf(); }
 
 		HWND CreateBackdrop(const RECT& rcWork)
 		{
@@ -424,8 +424,9 @@ namespace DuiLib {
 		if( m_bClosed ) return;
 		m_bClosed = true;
 		m_bResult = ok;
-		FireResult(ok);
 
+		// 先还原 owner 再回调：回调里可能再开模态框，它要禁用 owner、以前台窗口作 owner；
+		// 若回调在前，本框随后的 EnableOwner(true) 会把 owner 重新启用，第二个框失去模态
 		DestroyBackdrop();
 		EnableOwner(true);
 
@@ -433,6 +434,8 @@ namespace DuiLib {
 			::ShowWindow(m_hWnd, SW_HIDE);
 			::PostMessage(m_hWnd, WM_CLOSE, 0, 0);
 		}
+
+		FireResult(ok);
 	}
 
 	void CModalWnd::BuildUI()
@@ -599,7 +602,7 @@ namespace DuiLib {
 	{
 		DestroyBackdrop();
 		EnableOwner(true);
-		delete this;
+		DeleteSelf();
 	}
 
 	void CModalWnd::Notify(TNotifyUI& msg)

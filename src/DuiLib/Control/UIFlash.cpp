@@ -64,8 +64,7 @@ namespace DuiLib
 
 	HRESULT STDMETHODCALLTYPE CFlashUI::Invoke( DISPID dispIdMember, REFIID riid, LCID lcid, WORD wFlags, DISPPARAMS *pDispParams, VARIANT *pVarResult, EXCEPINFO *pExcepInfo, UINT *puArgErr )
 	{
-
-		return S_OK;
+		if( pDispParams == NULL ) return S_OK;
 		switch(dispIdMember)
 		{
 		case DISPID_FLASHEVENT_FLASHCALL:
@@ -94,12 +93,18 @@ namespace DuiLib
 				}
 			}
 		case DISPID_FLASHEVENT_ONPROGRESS:
-			{
-				return OnProgress(*pDispParams->rgvarg[0].plVal);
-			}
 		case DISPID_READYSTATECHANGE:
 			{
-				return this->OnReadyStateChange(pDispParams->rgvarg[0].lVal);
+				if( pDispParams->cArgs < 1 ) return DISP_E_BADPARAMCOUNT;
+				// 参数可能是 VT_I4 也可能是 VT_BYREF|VT_I4，统一转换后再取值
+				VARIANT v;
+				::VariantInit(&v);
+				if( FAILED(::VariantChangeType(&v, &pDispParams->rgvarg[0], 0, VT_I4)) )
+					return DISP_E_TYPEMISMATCH;
+				long nValue = v.lVal;
+				if( dispIdMember == DISPID_FLASHEVENT_ONPROGRESS )
+					return OnProgress(nValue);
+				return this->OnReadyStateChange(nValue);
 			}
 		}
 
@@ -173,12 +178,18 @@ namespace DuiLib
 	void CFlashUI::ReleaseControl()
 	{
 		//GetManager()->RemoveTranslateAccelerator(this);
-		RegisterEventHandler(FALSE);
+		if (m_dwCookie != 0)
+		{
+			RegisterEventHandler(FALSE);
+			m_dwCookie = 0;
+		}
 		if (m_pFlash)
 		{
 			m_pFlash->Release();
 			m_pFlash=NULL;
 		}
+		// 基类释放 OLE 对象与宿主窗口；不调的话 DoCreateControl 重建时旧对象泄漏
+		CActiveXUI::ReleaseControl();
 	}
 
 	bool CFlashUI::DoCreateControl()

@@ -45,7 +45,17 @@ namespace DuiLib
 
 	UINT CLabelUI::GetControlFlags() const
 	{
-		return IsEnabled() ? UIFLAG_SETCURSOR : 0;
+		// 与 PreferClientHit 对齐：只有真的要「当作交互控件」时才要 SETCURSOR。
+		// 纯展示 Label（无 cursor、无热态/按下/聚焦文字色、不可点击）返回 0，
+		// 使 CControlUI::PreferClientHit 不再在首项短路，而能落到 HasStateVisual()；
+		// 后者对这些 Label 为 false，于是窗口级 action="title" 的拖窗判定生效
+		// （WinImplBase.cpp:667-673），无需在每个 Label 上逐个写 action="title"。
+		// 有交互时行为完全不变：显式 cursor / 可点击 / 文字状态色 照常挡住鼠标。
+		if( !IsEnabled() ) return 0;
+		if( m_wCursor != 0 ) return UIFLAG_SETCURSOR;
+		if( m_bClickable ) return UIFLAG_SETCURSOR;
+		if( HasTextStateColor() ) return UIFLAG_SETCURSOR;
+		return 0;
 	}
 
 	bool CLabelUI::PreferClientHit() const
@@ -140,6 +150,9 @@ namespace DuiLib
 
 	void CLabelUI::SetFont(int index)
 	{
+		// 未变则返回：Option 选中绘制里会临时 SetFont 再还原，若此处无条件 Invalidate
+		// 会形成每帧脏区 → 空闲 CPU 飙高（所有使用选中 Option 的程序都会中招）。
+		if( m_iFont == index ) return;
 		m_iFont = index;
 		m_bNeedEstimateSize = true;
 		Invalidate();
@@ -453,7 +466,14 @@ namespace DuiLib
 				SetFontStrikeout(s);
 			}
 		}
+		// text-color / textcolor 是 color 的别名（与 UIBadge.cpp:543、UIFontIcon.cpp:335-337
+		// 的写法保持一致）。注意：下面分支条件与本段 setter 分派必须同步加别名 ——
+		// 若只改条件不改分派，text-color 会落到最后的 else → SetFocusedColor，
+		// 既设不上正文色，又让 HasTextStateColor() 变 true，进而使
+		// PreferClientHit() 返回 true，纯展示 Label 会重新挡住窗口拖拽。
 		else if( _tcsicmp(pstrName, _T("color")) == 0
+			|| _tcsicmp(pstrName, _T("text-color")) == 0
+			|| _tcsicmp(pstrName, _T("textcolor")) == 0
 			|| _tcsicmp(pstrName, _T("color-disabled")) == 0
 			|| _tcsicmp(pstrName, _T("color-hover")) == 0
 			|| _tcsicmp(pstrName, _T("color-active")) == 0
@@ -465,7 +485,9 @@ namespace DuiLib
 			}
 			DWORD clrColor = 0;
 			if( !ParseColorString(pstrValue, clrColor) ) return;
-			if( _tcsicmp(pstrName, _T("color")) == 0 ) SetColor(clrColor);
+			if( _tcsicmp(pstrName, _T("color")) == 0
+				|| _tcsicmp(pstrName, _T("text-color")) == 0
+				|| _tcsicmp(pstrName, _T("textcolor")) == 0 ) SetColor(clrColor);
 			else if( _tcsicmp(pstrName, _T("color-disabled")) == 0 ) SetDisabledColor(clrColor);
 			else if( _tcsicmp(pstrName, _T("color-hover")) == 0 ) SetHoverColor(clrColor);
 			else if( _tcsicmp(pstrName, _T("color-active")) == 0 ) SetActiveColor(clrColor);

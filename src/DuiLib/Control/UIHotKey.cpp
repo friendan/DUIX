@@ -59,7 +59,7 @@ namespace DuiLib{
 		if( ::IsWindow(m_hWnd) )
 			::DestroyWindow(m_hWnd);
 		else
-			delete this;
+			DeleteSelf();
 	}
 
 	void CHotKeyWnd::OnFinalMessage(HWND /*hWnd*/)
@@ -71,7 +71,7 @@ namespace DuiLib{
 		if( m_pOwner != NULL && m_pOwner->m_pWindow == this )
 			m_pOwner->m_pWindow = NULL;
 		m_pOwner = NULL;
-		delete this;
+		DeleteSelf();
 	}
 
 	LRESULT CHotKeyWnd::HandleMessage(UINT uMsg, WPARAM wParam, LPARAM lParam)
@@ -455,7 +455,8 @@ namespace DuiLib{
 
 	void CHotKeyUI::SetInternVisible(bool bVisible)
 	{
-		if( !IsVisible() && m_pWindow != NULL ) m_pManager->SetFocus(NULL);
+		CLabelUI::SetInternVisible(bVisible);
+		if( !IsVisible() && m_pWindow != NULL && m_pManager != NULL ) m_pManager->SetFocus(NULL);
 	}
 
 	SIZE CHotKeyUI::EstimateSize(SIZE szAvailable)

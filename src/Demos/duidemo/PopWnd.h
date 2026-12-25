@@ -45,4 +45,4 @@ private:
 	CButtonUI* m_pMinBtn;
 	CButtonUI* m_pMenuBtn;
 };
-
+

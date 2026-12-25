@@ -797,10 +797,13 @@ namespace DuiLib
 		void OnFinalMessage(HWND /*hWnd*/)
 		{
 			if( m_pOwner ) {
+				const bool bOwnerAlive = (m_pOwner->m_pWindow == this);
 				m_pOwner->m_pWindow = NULL;
+				// 实时预览改过值但没点确定（Esc / 点外面关闭）：值已保留，这里补发通知
+				if( bOwnerAlive ) m_pOwner->NotifyIfChanged();
 				m_pOwner->Invalidate();
 			}
-			delete this;
+			DeleteSelf();
 		}
 
 		LRESULT HandleMessage(UINT uMsg, WPARAM wParam, LPARAM lParam)
@@ -899,6 +902,7 @@ namespace DuiLib
 		, m_dwMutedBtnColor(0x8C8C8CFF)
 	{
 		::GetLocalTime(&m_sysTime);
+		m_stNotified = m_sysTime;
 		m_sFormat = _T("yyyy-MM-dd");
 		SetCursor(DUI_HAND);
 		SetKind(CONTROLKIND_NONE);
@@ -908,7 +912,14 @@ namespace DuiLib
 
 	CDateTimeUI::~CDateTimeUI()
 	{
-		CloseDropDown();
+		// 同步销毁：面板各处都回调本控件，不能只投递 WM_CLOSE 等以后再关
+		// 先清 m_pWindow：OnFinalMessage 据此判断是析构路径，不再发 VALUECHANGED
+		CDateTimeWnd* pWindow = m_pWindow;
+		m_pWindow = NULL;
+		if( pWindow != NULL && ::IsWindow(pWindow->GetHWND()) ) {
+			::ReleaseCapture();
+			::DestroyWindow(pWindow->GetHWND());
+		}
 	}
 
 	LPCTSTR CDateTimeUI::GetClass() const
@@ -941,6 +952,7 @@ namespace DuiLib
 	{
 		m_sysTime = st;
 		m_sysTime.wDay = (WORD)ClampDay(st.wYear, st.wMonth, st.wDay);
+		m_stNotified = m_sysTime;
 		UpdateText();
 		Invalidate();
 	}
@@ -1115,13 +1127,19 @@ namespace DuiLib
 
 	void CDateTimeUI::OnPicked(const SYSTEMTIME& st, bool bClose)
 	{
-		bool bChanged = !SameYMD(m_sysTime, st) || !SameHMS(m_sysTime, st);
 		m_sysTime = st;
 		UpdateText();
 		Invalidate();
+		NotifyIfChanged();
+		if( bClose ) CloseDropDown();
+	}
+
+	void CDateTimeUI::NotifyIfChanged()
+	{
+		bool bChanged = !SameYMD(m_stNotified, m_sysTime) || !SameHMS(m_stNotified, m_sysTime);
+		m_stNotified = m_sysTime;
 		if( bChanged && m_pManager )
 			m_pManager->SendNotify(this, DUI_MSGTYPE_VALUECHANGED, 0, 0, true);
-		if( bClose ) CloseDropDown();
 	}
 
 	int CDateTimeUI::ScaleValue(int v) const

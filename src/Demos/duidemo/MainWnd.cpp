@@ -12,13 +12,6 @@
 	#include "ShapeDemoWnd.h"
 	#include "BlankMenuWnd.h"
 	#include "IconPickerDemoWnd.h"
-	#include "Icons/BootstrapIconsData.h"
-#include "Icons/LucideIconsIconsData.h"
-#include "Icons/IconParkIconsData.h"
-#include "Icons/TablerOutlineIconsData.h"
-#include "Icons/TablerFilledIconsData.h"
-#include "Icons/RemixIconIconsData.h"
-#include "Icons/TwemojiIconsData.h"
 #include "Core/UITheme.h"
 #include <commdlg.h>
 
@@ -869,31 +862,27 @@ void CMainWnd::OnLClick(CControlUI *pControl)
 	}
 	else if(sName.CompareNoCase(_T("btn_bsicon")) == 0)
 	{
-		CIconBrowserWnd::Open(m_hWnd, g_bootstrapIcons, g_bootstrapIconCount, _T("bsicon"), _T("Bootstrap Icons"));
+		CIconBrowserWnd::Open(m_hWnd, BootstrapIcons::GetEntries(), BootstrapIcons::GetIconCount(), _T("bsicon"), _T("Bootstrap Icons"));
 	}
 	else if(sName.CompareNoCase(_T("btn_iconpark")) == 0)
 	{
-		CIconBrowserWnd::Open(m_hWnd, g_iconParkIcons, g_iconParkIconCount, _T("iconpark"), _T("IconPark"));
+		CIconBrowserWnd::Open(m_hWnd, IconParkIcons::GetEntries(), IconParkIcons::GetIconCount(), _T("iconpark"), _T("IconPark"));
 	}
 	else if(sName.CompareNoCase(_T("btn_lucide")) == 0)
 	{
-		CIconBrowserWnd::Open(m_hWnd, g_lucideIconsIcons, g_lucideIconsIconCount, _T("lucide"), _T("Lucide Icons"));
+		CIconBrowserWnd::Open(m_hWnd, LucideIcons::GetEntries(), LucideIcons::GetIconCount(), _T("lucide"), _T("Lucide Icons"));
 	}
 	else if(sName.CompareNoCase(_T("btn_tabler_filled")) == 0)
 	{
-		CIconBrowserWnd::Open(m_hWnd, g_tablerFilledIcons, g_tablerFilledIconCount, _T("tabler-filled"), _T("Tabler Filled"));
+		CIconBrowserWnd::Open(m_hWnd, TablerFilledIcons::GetEntries(), TablerFilledIcons::GetIconCount(), _T("tabler-filled"), _T("Tabler Filled"));
 	}
 	else if(sName.CompareNoCase(_T("btn_tabler_outline")) == 0)
 	{
-		CIconBrowserWnd::Open(m_hWnd, g_tablerOutlineIcons, g_tablerOutlineIconCount, _T("tabler-outline"), _T("Tabler Outline"));
+		CIconBrowserWnd::Open(m_hWnd, TablerOutlineIcons::GetEntries(), TablerOutlineIcons::GetIconCount(), _T("tabler-outline"), _T("Tabler Outline"));
 	}
 	else if(sName.CompareNoCase(_T("btn_remixicon")) == 0)
 	{
-		CIconBrowserWnd::Open(m_hWnd, g_remixIconIcons, g_remixIconIconCount, _T("remixicon"), _T("Remix Icon"));
-	}
-	else if(sName.CompareNoCase(_T("btn_twicon")) == 0)
-	{
-		CIconBrowserWnd::Open(m_hWnd, g_twemojiIcons, g_twemojiIconCount, _T("twicon"), _T("Twemoji"));
+		CIconBrowserWnd::Open(m_hWnd, RemixIconIcons::GetEntries(), RemixIconIcons::GetIconCount(), _T("remixicon"), _T("Remix Icon"));
 	}
 	else if(sName.CompareNoCase(_T("btn_tabbar_test")) == 0)
 	{

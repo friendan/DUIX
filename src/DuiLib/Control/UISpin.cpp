@@ -18,6 +18,7 @@ namespace DuiLib
 	static double RoundToPrecision(double v, int precision)
 	{
 		if( precision < 0 ) precision = 0;
+		if( fabs(v) >= 1e15 ) return v; // 已无小数部分；v * s 可能溢出成 inf
 		double s = Pow10(precision);
 		if( v >= 0 ) return floor(v * s + 0.5) / s;
 		return ceil(v * s - 0.5) / s;
@@ -80,6 +81,7 @@ namespace DuiLib
 
 	double CSpinUI::ClampValue(double v) const
 	{
+		if( v != v ) return m_dbValue; // NaN（如输入 "nan"）
 		if( v < m_dbMin ) v = m_dbMin;
 		if( v > m_dbMax ) v = m_dbMax;
 		return RoundToPrecision(v, m_nPrecision);
@@ -87,7 +89,8 @@ namespace DuiLib
 
 	CDuiString CSpinUI::FormatValue(double v) const
 	{
-		TCHAR buf[64] = { 0 };
+		// %f 不用科学计数法：DBL_MAX 有 309 位整数，再加符号、小数点和最多 8 位小数
+		TCHAR buf[512] = { 0 };
 		int prec = m_nPrecision;
 		if( prec < 0 ) prec = 0;
 		if( prec > 8 ) prec = 8;

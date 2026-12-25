@@ -12,9 +12,10 @@ namespace DuiLib
 	public:
 		enum { ICONPICKER_SWATCH_COUNT = 6 };
 		CIconPickerUI();
+		~CIconPickerUI();
 
-		LPCTSTR GetClass() const;
-		LPVOID GetInterface(LPCTSTR pstrName);
+		LPCTSTR GetClass() const override;
+		LPVOID GetInterface(LPCTSTR pstrName) override;
 
 		/// 当前选中的图标库名（如 _T("tabler-outline")）
 		void SetLibrary(LPCTSTR pstrLib);
@@ -65,9 +66,9 @@ namespace DuiLib
 		/// 打开选择窗（已开则前置）
 		void OpenPicker();
 
-		bool Activate();
-		void SetAttribute(LPCTSTR pstrName, LPCTSTR pstrValue);
-		void DoInit();
+		bool Activate() override;
+		void SetAttribute(LPCTSTR pstrName, LPCTSTR pstrValue) override;
+		void DoInit() override;
 
 	protected:
 		/// 用当前选中刷新触发按钮的图标显示
@@ -99,6 +100,8 @@ namespace DuiLib
 
 		/// 打开选择窗；pOwner 提供当前库/选中图标/白名单/颜色；nSizeMin/NMax 为尺寸范围
 		static void Open(HWND hOwner, CIconPickerUI* pPicker, int nSizeMin, int nSizeMax, DWORD dwIconColor, bool bModal = false);
+		/// owner 控件析构时调用：已打开的选择窗与它解绑并关闭
+		static void DetachOwner(CIconPickerUI* pOwner);
 
 		void OnFinalMessage(HWND hWnd) override;
 		CDuiString GetSkinFile() override;

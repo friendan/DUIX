@@ -268,11 +268,16 @@ namespace DuiLib
 
 	{
 
-		if( m_pPropertyItem == NULL || m_nFrameCount <= 1 ) return 100;
+		if( m_pPropertyItem == NULL || m_nFrameCount <= 1 || m_pPropertyItem->value == NULL ) return 100;
+
+		// 畸形 GIF 的延迟表可能比帧数短
+		const UINT nEntries = m_pPropertyItem->length / sizeof(long);
+		if( m_nFramePosition >= nEntries ) return 100;
 
 		long lPause = ((long*)m_pPropertyItem->value)[m_nFramePosition] * 10;
 
-		if( lPause == 0 ) lPause = 100;
+		// 与浏览器一致：0~10ms 的帧延迟按 100ms 算，否则会以极高频率重绘
+		if( lPause <= 10 ) lPause = 100;
 
 		return (UINT)lPause;
 
@@ -418,6 +423,8 @@ namespace DuiLib
 
 		nCount	=	m_pGifImage->GetFrameDimensionsCount();
 
+		if( nCount == 0 ) return;
+
 		GUID* pDimensionIDs	=	new GUID[ nCount ];
 
 		m_pGifImage->GetFrameDimensionsList( pDimensionIDs, nCount );
@@ -430,9 +437,21 @@ namespace DuiLib
 
 			int nSize = m_pGifImage->GetPropertyItemSize(PropertyTagFrameDelay);
 
-			m_pPropertyItem = (Gdiplus::PropertyItem*) malloc(nSize);
+			// 没有帧延迟属性（非 GIF 或文件损坏）时 nSize 为 0，GetFrameDelayMs 按默认 100ms
+			if( nSize > (int)sizeof(Gdiplus::PropertyItem) ) {
 
-			m_pGifImage->GetPropertyItem(PropertyTagFrameDelay, nSize, m_pPropertyItem);
+				m_pPropertyItem = (Gdiplus::PropertyItem*) malloc(nSize);
+
+				if( m_pPropertyItem != NULL
+					&& m_pGifImage->GetPropertyItem(PropertyTagFrameDelay, nSize, m_pPropertyItem) != Gdiplus::Ok ) {
+
+					free(m_pPropertyItem);
+
+					m_pPropertyItem = NULL;
+
+				}
+
+			}
 
 		}
 

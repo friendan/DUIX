@@ -57,6 +57,26 @@ namespace DuiLib
 
 	//////////////////////////////////////////////////////////////////////////
 	// CTitleBarUI
+
+	// 取当前主题的标题栏底色，主题未就绪时回退到给定值。
+	//
+	// 为什么需要这个函数：TitleBar 与右侧系统按钮槽（CTitleBarSysUI）原先各自写死
+	// 兜底为 0x333333FF。构造函数一旦设了这个值，GetBackgroundColor() 后续就永远非 0，
+	// 后面几处 `dwBk == 0` 的兜底形同虚设。于是只要主题套色没跑到该 TitleBar（例如
+	// 只有一个系统按钮的 About / Dialog 窗口），它就会固定成深灰——与当前主题（dark
+	// 主题标题栏是 #0A0A0A）明显不符。系统按钮常态背景是透明的（ApplySysButtonStyle
+	// 里 SetBackgroundColor(0)），透出的正是这块错误底色，遂表现为「关闭按钮自带
+	// 异色底」。改为按主题取色后，任何应用写 <TitleBar> 都不必再自己补 background-color。
+	static DWORD ResolveTitleBarBg(DWORD dwFallback)
+	{
+		CThemeManager* tm = CThemeManager::GetInstance();
+		if( tm != NULL ) {
+			DWORD dw = tm->GetColor(_T("color-titlebar-bg"), dwFallback);
+			if( dw != 0 ) return dw;
+		}
+		return dwFallback;
+	}
+
 	CTitleBarUI::CTitleBarUI()
 		: m_pLeft(NULL)
 		, m_pSys(NULL)
@@ -75,7 +95,9 @@ namespace DuiLib
 		, m_bChromeReady(false)
 	{
 		SetFixedHeight(40);
-		SetBackgroundColor(0x333333FF);
+		// 按主题取标题栏底色：写死 0x333333FF 会在主题套色未覆盖本控件时露出
+		// 与当前主题不符的深灰（详见 ResolveTitleBarBg 注释）。
+		SetBackgroundColor(ResolveTitleBarBg(0x333333FF));
 		SetAction(UIACTION_TITLE);
 		SetAttribute(_T("align-items"), _T("vcenter"));
 		SetGap(0);
@@ -182,7 +204,7 @@ namespace DuiLib
 	{
 		if( !m_bChromeReady ) return;
 		DWORD dwBk = GetBackgroundColor();
-		if( dwBk == 0 ) dwBk = 0x333333FF;
+		if( dwBk == 0 ) dwBk = ResolveTitleBarBg(0x333333FF);
 
 		int r = (int)((dwBk >> 24) & 0xFF);
 		int g = (int)((dwBk >> 16) & 0xFF);
@@ -286,6 +308,18 @@ namespace DuiLib
 		m_pCloseBtn->SetFontSize(14);
 	}
 
+	void CTitleBarUI::OnDescendantRemoving(CControlUI* pControl)
+	{
+		CHorizontalLayoutUI::OnDescendantRemoving(pControl);
+		if( IsSelfOrDescendant(m_pLeft, pControl) ) m_pLeft = NULL;
+		if( IsSelfOrDescendant(m_pSys, pControl) ) m_pSys = NULL;
+		if( IsSelfOrDescendant(m_pTitleLabel, pControl) ) m_pTitleLabel = NULL;
+		if( IsSelfOrDescendant(m_pMinBtn, pControl) ) m_pMinBtn = NULL;
+		if( IsSelfOrDescendant(m_pMaxBtn, pControl) ) m_pMaxBtn = NULL;
+		if( IsSelfOrDescendant(m_pRestoreBtn, pControl) ) m_pRestoreBtn = NULL;
+		if( IsSelfOrDescendant(m_pCloseBtn, pControl) ) m_pCloseBtn = NULL;
+	}
+
 	void CTitleBarUI::EnsureChrome()
 	{
 		if( m_bChromeReady ) return;
@@ -304,8 +338,9 @@ namespace DuiLib
 		m_pLeft->Add(m_pTitleLabel);
 
 		m_pSys = new CTitleBarSysUI;
-		// 初始即与 TitleBar 同色，避免主题套色前短暂露出默认浅底
-		m_pSys->SetBackgroundColor(GetBackgroundColor() != 0 ? GetBackgroundColor() : 0x333333FF);
+		// 初始即与 TitleBar 同色，避免主题套色前短暂露出默认浅底。
+		// 兜底同样走主题取色，否则会退化成写死的深灰（见 ResolveTitleBarBg 注释）。
+		m_pSys->SetBackgroundColor(GetBackgroundColor() != 0 ? GetBackgroundColor() : ResolveTitleBarBg(0x333333FF));
 		CHorizontalLayoutUI::Add(m_pSys);
 
 		m_pMinBtn = new CButtonUI;

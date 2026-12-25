@@ -31,15 +31,17 @@ namespace DuiLib {
 				return MESSAGEBOX_CANCEL;
 
 			MSG msg = { 0 };
-			while( !sync.done && ::IsWindow(sync.hModal) && ::GetMessage(&msg, NULL, 0, 0) ) {
+			while( !sync.done && ::IsWindow(sync.hModal) && ::GetMessage(&msg, NULL, 0, 0) > 0 ) {
 				if( !CPaintManagerUI::TranslateMessage(&msg) ) {
 					::TranslateMessage(&msg);
 					::DispatchMessage(&msg);
 				}
-				if( msg.message == WM_QUIT ) {
-					::PostQuitMessage((int)msg.wParam);
-					break;
-				}
+			}
+			if( msg.message == WM_QUIT ) {
+				// GetMessage 取到 WM_QUIT 即返回 0。先销毁对话框（它持有栈上 sync 的指针），
+				// 再把退出消息还给外层循环，否则外层收不到、进程不退。
+				if( !sync.done && ::IsWindow(sync.hModal) ) ::DestroyWindow(sync.hModal);
+				::PostQuitMessage((int)msg.wParam);
 			}
 			return sync.ok ? MESSAGEBOX_OK : MESSAGEBOX_CANCEL;
 		}
@@ -105,7 +107,7 @@ namespace DuiLib {
 		void OnFinalMessage(HWND hWnd) override
 		{
 			WindowImplBase::OnFinalMessage(hWnd);
-			delete this;
+			DeleteSelf();
 		}
 
 		CDuiString GetSkinFile() override { return m_sSkin; }

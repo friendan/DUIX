@@ -97,6 +97,8 @@ if( uMsg == UIMSG_MENUCLICK ) {
 
 `CPaintManagerUI::SetTimer` 按 `(pSender, nLocalID)` 区分控件本地 ID，**改本地 ID 不能修复**；问题在 HWND 消息到不了库，而非 ID 冲突。
 
+（Win32 定时器编号由库在 `1..0xEF` 内分配并跳过占用中的编号，`KillTimer` 后再 `SetTimer` 会取新编号；业务窗口自己的 `::SetTimer` 请用 `0x100` 以上的 ID，避免与库冲突。控件被移除时其定时器会一并停止。）
+
 ### 正确做法（库内约定）
 
 **帧动画 / 周期刷新不要依赖 `m_pManager->SetTimer` + `UIEVENT_TIMER`**。与 [Toast.md](Toast.md) 相同：

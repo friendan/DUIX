@@ -26,8 +26,7 @@ namespace DuiLib
 	DUI_END_MESSAGE_MAP()
 
 	WindowImplBase::WindowImplBase()
-		: m_pDefaultTrayMenu(NULL)
-		, m_bTrayAutoCreated(false)
+		: m_bTrayAutoCreated(false)
 		, m_bSyncOwnerMove(false)
 		, m_bSyncOwnerSize(false)
 		, m_bHaveOwnerOffset(false)
@@ -221,8 +220,11 @@ namespace DuiLib
 	UINT WindowImplBase::ShowModal()
 	{
 		CaptureOwnerSyncOffset();
+		const HWND hWnd = m_hWnd;
 		UINT nRet = CWindowWnd::ShowModal();
-		m_bHaveOwnerOffset = false;
+		// 自删除窗口（OnFinalMessage 里 delete this）返回时 this 已释放
+		if( ::IsWindow(hWnd) )
+			m_bHaveOwnerOffset = false;
 		return nRet;
 	}
 
@@ -302,10 +304,6 @@ namespace DuiLib
 	void WindowImplBase::OnFinalMessage( HWND hWnd )
 	{
 		m_bHaveOwnerOffset = false;
-		if( m_pDefaultTrayMenu != NULL ) {
-			delete m_pDefaultTrayMenu;
-			m_pDefaultTrayMenu = NULL;
-		}
 		if( m_bTrayAutoCreated )
 			m_trayIcon.DeleteTrayIcon();
 		m_pm.RemovePreMessageFilter(this);
@@ -397,10 +395,12 @@ namespace DuiLib
 
 	void WindowImplBase::ShowDefaultTrayMenu(POINT pt)
 	{
-		if( m_pDefaultTrayMenu != NULL ) {
-			delete m_pDefaultTrayMenu;
-			m_pDefaultTrayMenu = NULL;
-		}
+		// 若上一个菜单还开着，先通知其关闭
+		ContextMenuParam param;
+		param.hWnd = m_hWnd;
+		param.wParam = 1;
+		CMenuWnd::GetGlobalContextMenuObserver().RBroadcast(param);
+
 		static const TCHAR kXml[] =
 			_T("<Window>")
 			_T("<Menu border-width=\"1\" border-radius=\"4,4\" padding=\"4,4,4,4\" item-padding=\"0,14,0,32\">")
@@ -408,9 +408,8 @@ namespace DuiLib
 			_T("<MenuElement name=\"tray_exit\" text=\"退出\"/>")
 			_T("</Menu>")
 			_T("</Window>");
-		m_pDefaultTrayMenu = new CMenuWnd();
-		m_pDefaultTrayMenu->Init(NULL, kXml, pt, &m_pm);
-		m_pDefaultTrayMenu->ResizeMenu();
+		CMenuWnd* pMenu = CMenuWnd::CreateMenu(NULL, kXml, pt, &m_pm);
+		if( pMenu != NULL ) pMenu->ResizeMenu();
 	}
 
 	bool WindowImplBase::ProcessDefaultTrayMenuCommand(LPCTSTR pstrName)
@@ -430,8 +429,14 @@ namespace DuiLib
 	bool WindowImplBase::ProcessAutoTrayMessage(UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT& lResult)
 	{
 		lResult = 0;
-		if( !m_bTrayAutoCreated )
+		if( !m_bTrayAutoCreated ) {
+			// 初始化时自动托盘可能创建失败（开机自启时资源管理器还没起来等）：
+			// 任务栏重建、或窗口即将隐藏到托盘时再试，否则窗口藏起来后无处可找回
+			if( (uMsg == CTrayIcon::GetTaskbarCreatedMsg() || (uMsg == WM_SHOWWINDOW && wParam == FALSE))
+				&& !m_trayIcon.IsEnabled() )
+				EnsureAutoTray();
 			return false;
+		}
 
 		if( uMsg == CTrayIcon::GetTaskbarCreatedMsg() ) {
 			m_trayIcon.Recreate();
@@ -1171,6 +1176,7 @@ namespace DuiLib
 	void WindowImplBase::OnClick(TNotifyUI& msg)
 	{
 		CControlUI* pSender = msg.pSender;
+		if( pSender == NULL ) return;
 		if (pSender != NULL) {
 			switch (pSender->GetAction())
 			{

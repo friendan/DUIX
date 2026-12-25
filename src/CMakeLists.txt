@@ -35,13 +35,48 @@ set(CMAKE_RELEASE_POSTFIX "_mt")
 set(CMAKE_MINSIZEREL_POSTFIX "_mt")
 set(CMAKE_RELWITHDEBINFO_POSTFIX "_mt")
 
+# 回归测试（src/Tests）。DUILIB_TESTS_ASAN：整库 + 测试用 AddressSanitizer 编译，
+# 只能配 Release（ASan 不支持 /MTd），产物后缀改为 _asan，避免覆盖正式的 *_mt 库；不编 Demos。
+option(DUILIB_BUILD_TESTS "Build DuiLib regression tests (src/Tests)" OFF)
+option(DUILIB_TESTS_ASAN "Build DuiLib and tests with AddressSanitizer" OFF)
+if(DUILIB_TESTS_ASAN)
+    if(NOT "${CMAKE_CXX_COMPILER_ID}" STREQUAL "Clang")
+        message(FATAL_ERROR "DUILIB_TESTS_ASAN requires clang-cl")
+    endif()
+    if(NOT CMAKE_BUILD_TYPE STREQUAL "Release")
+        message(FATAL_ERROR "DUILIB_TESTS_ASAN requires CMAKE_BUILD_TYPE=Release (ASan does not support /MTd)")
+    endif()
+    set(DUILIB_BUILD_TESTS ON CACHE BOOL "Build DuiLib regression tests (src/Tests)" FORCE)
+    set(CMAKE_RELEASE_POSTFIX "_asan")
+
+    execute_process(COMMAND ${CMAKE_CXX_COMPILER} /clang:-print-resource-dir
+        OUTPUT_VARIABLE _clang_res OUTPUT_STRIP_TRAILING_WHITESPACE)
+    file(TO_CMAKE_PATH "${_clang_res}" _clang_res)
+    set(_asan_dir "${_clang_res}/lib/windows")
+    set(DUILIB_ASAN_RUNTIME_DLL "${_asan_dir}/clang_rt.asan_dynamic-x86_64.dll")
+    if(NOT EXISTS "${DUILIB_ASAN_RUNTIME_DLL}")
+        message(FATAL_ERROR "ASan runtime not found under ${_asan_dir}")
+    endif()
+
+    add_compile_options(-fsanitize=address /Z7 -D_DISABLE_VECTOR_ANNOTATION -D_DISABLE_STRING_ANNOTATION)
+    # CMake 直接调 lld-link 链接，不经过 clang-cl，ASan 运行时库要手动加
+    string(APPEND CMAKE_EXE_LINKER_FLAGS
+        " /DEBUG \"${_asan_dir}/clang_rt.asan_dynamic-x86_64.lib\""
+        " \"/wholearchive:${_asan_dir}/clang_rt.asan_static_runtime_thunk-x86_64.lib\"")
+endif()
+
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/../bin)
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/../bin)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR}/../bin)
 
 add_subdirectory(3rd)
 add_subdirectory(DuiLib)
-add_subdirectory(Demos)
+if(NOT DUILIB_TESTS_ASAN)
+    add_subdirectory(Demos)
+endif()
+if(DUILIB_BUILD_TESTS)
+    add_subdirectory(Tests)
+endif()
 
 # CMAKE_*_POSTFIX 默认只作用于库；可执行文件需显式设置
 function(duilib_apply_crt_postfix_to_exes dir)
@@ -62,4 +97,9 @@ function(duilib_apply_crt_postfix_to_exes dir)
         duilib_apply_crt_postfix_to_exes("${_subdir}")
     endforeach()
 endfunction()
-duilib_apply_crt_postfix_to_exes("${CMAKE_CURRENT_SOURCE_DIR}/Demos")
+if(NOT DUILIB_TESTS_ASAN)
+    duilib_apply_crt_postfix_to_exes("${CMAKE_CURRENT_SOURCE_DIR}/Demos")
+endif()
+if(DUILIB_BUILD_TESTS)
+    duilib_apply_crt_postfix_to_exes("${CMAKE_CURRENT_SOURCE_DIR}/Tests")
+endif()

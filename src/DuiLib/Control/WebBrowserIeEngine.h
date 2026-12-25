@@ -7,6 +7,7 @@
 #include "Utils/WebBrowserEventHandler.h"
 #include "IWebBrowserEngine.h"
 #include <ExDisp.h>
+#include "../Utils/downloadmgr.h"
 
 namespace DuiLib
 {
@@ -19,6 +20,7 @@ namespace DuiLib
 		, public IDispatch
 		, public ITranslateAccelerator
 		, public IInternetSecurityManager
+		, public IDownloadManager
 	{
 	public:
 		explicit CWebBrowserIeHost(CWebBrowserUI* pFacade);
@@ -103,14 +105,29 @@ namespace DuiLib
 
 		STDMETHOD(Download)(IMoniker *pmk, IBindCtx *pbc, DWORD dwBindVerb, LONG grfBINDF, BINDINFO *pBindInfo, LPCOLESTR pszHeaders, LPCOLESTR pszRedir, UINT uiCP);
 
-		virtual HRESULT STDMETHODCALLTYPE SetSecuritySite(__RPC__in_opt IInternetSecurityMgrSite *pSite) { return S_OK; }
-		virtual HRESULT STDMETHODCALLTYPE GetSecuritySite(__RPC__deref_out_opt IInternetSecurityMgrSite **ppSite) { return S_OK; }
-		virtual HRESULT STDMETHODCALLTYPE MapUrlToZone(__RPC__in LPCWSTR pwszUrl, __RPC__out DWORD *pdwZone, DWORD dwFlags) { return S_OK; }
-		virtual HRESULT STDMETHODCALLTYPE GetSecurityId(__RPC__in LPCWSTR pwszUrl, __RPC__out_ecount_full(*pcbSecurityId) BYTE *pbSecurityId, __RPC__inout DWORD *pcbSecurityId, DWORD_PTR dwReserved) { return S_OK; }
-		virtual HRESULT STDMETHODCALLTYPE ProcessUrlAction(__RPC__in LPCWSTR pwszUrl, DWORD dwAction, __RPC__out_ecount_full(cbPolicy) BYTE *pPolicy, DWORD cbPolicy, __RPC__in_opt BYTE *pContext, DWORD cbContext, DWORD dwFlags, DWORD dwReserved) { return S_OK; }
-		virtual HRESULT STDMETHODCALLTYPE QueryCustomPolicy(__RPC__in LPCWSTR pwszUrl, __RPC__in REFGUID guidKey, __RPC__deref_out_ecount_full_opt(*pcbPolicy) BYTE **ppPolicy, __RPC__out DWORD *pcbPolicy, __RPC__in BYTE *pContext, DWORD cbContext, DWORD dwReserved) { return S_OK; }
-		virtual HRESULT STDMETHODCALLTYPE SetZoneMapping(DWORD dwZone, __RPC__in LPCWSTR lpszPattern, DWORD dwFlags) { return S_OK; }
-		virtual HRESULT STDMETHODCALLTYPE GetZoneMappings(DWORD dwZone, __RPC__deref_out_opt IEnumString **ppenumString, DWORD dwFlags) { return S_OK; }
+		// IInternetSecurityManager：只接管 ProcessUrlAction，其余交回 IE 默认实现。
+		// ProcessUrlAction 对所有 URL、所有动作一律放行（脚本、ActiveX、下载等不受 IE 安全区域限制），
+		// 这是需求如此，不是遗漏：内嵌 IE 只用于加载可信页面。若要打开不可信页面，应改为白名单放行、
+		// 其余返回 INET_E_DEFAULT_ACTION（见 docs/KnownIssues.md P01）。
+		// 返回 S_OK 时必须填好输出参数，否则 IE 会读到未初始化的区域/策略。
+		virtual HRESULT STDMETHODCALLTYPE SetSecuritySite(__RPC__in_opt IInternetSecurityMgrSite *pSite) { return INET_E_DEFAULT_ACTION; }
+		virtual HRESULT STDMETHODCALLTYPE GetSecuritySite(__RPC__deref_out_opt IInternetSecurityMgrSite **ppSite) { if( ppSite ) *ppSite = NULL; return INET_E_DEFAULT_ACTION; }
+		virtual HRESULT STDMETHODCALLTYPE MapUrlToZone(__RPC__in LPCWSTR pwszUrl, __RPC__out DWORD *pdwZone, DWORD dwFlags) { return INET_E_DEFAULT_ACTION; }
+		virtual HRESULT STDMETHODCALLTYPE GetSecurityId(__RPC__in LPCWSTR pwszUrl, __RPC__out_ecount_full(*pcbSecurityId) BYTE *pbSecurityId, __RPC__inout DWORD *pcbSecurityId, DWORD_PTR dwReserved) { return INET_E_DEFAULT_ACTION; }
+		virtual HRESULT STDMETHODCALLTYPE ProcessUrlAction(__RPC__in LPCWSTR pwszUrl, DWORD dwAction, __RPC__out_ecount_full(cbPolicy) BYTE *pPolicy, DWORD cbPolicy, __RPC__in_opt BYTE *pContext, DWORD cbContext, DWORD dwFlags, DWORD dwReserved)
+		{
+			if( pPolicy == NULL || cbPolicy < sizeof(DWORD) ) return INET_E_DEFAULT_ACTION;
+			*reinterpret_cast<DWORD*>(pPolicy) = URLPOLICY_ALLOW;
+			return S_OK;
+		}
+		virtual HRESULT STDMETHODCALLTYPE QueryCustomPolicy(__RPC__in LPCWSTR pwszUrl, __RPC__in REFGUID guidKey, __RPC__deref_out_ecount_full_opt(*pcbPolicy) BYTE **ppPolicy, __RPC__out DWORD *pcbPolicy, __RPC__in BYTE *pContext, DWORD cbContext, DWORD dwReserved)
+		{
+			if( ppPolicy ) *ppPolicy = NULL;
+			if( pcbPolicy ) *pcbPolicy = 0;
+			return INET_E_DEFAULT_ACTION;
+		}
+		virtual HRESULT STDMETHODCALLTYPE SetZoneMapping(DWORD dwZone, __RPC__in LPCWSTR lpszPattern, DWORD dwFlags) { return INET_E_DEFAULT_ACTION; }
+		virtual HRESULT STDMETHODCALLTYPE GetZoneMappings(DWORD dwZone, __RPC__deref_out_opt IEnumString **ppenumString, DWORD dwFlags) { if( ppenumString ) *ppenumString = NULL; return INET_E_DEFAULT_ACTION; }
 
 		virtual LRESULT TranslateAccelerator(MSG *pMsg);
 	};

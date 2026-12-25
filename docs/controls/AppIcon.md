@@ -61,7 +61,7 @@
 
 `theme="chrome"` 子树内会套：标题色、悬停/按下底、角标 `color-danger`。可用 `background-color-hover` 等覆盖；`theme="none"` 跳过 chrome。`kind` 非 `none` 时悬停跟 Button 的 kind 色板。
 
-图标用法与 Button 相同：`lucide` / `bsicon` / `iconpark` / `remixicon` / `tabler-*` / `twicon`、`icon` / `icon-src`。
+图标用法与 Button 相同：`lucide` / `bsicon` / `iconpark` / `remixicon` / `tabler-*`、`icon` / `icon-src`。
 
 另支持**文件 / EXE 图标**（`file` / `exe`）：
 

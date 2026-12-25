@@ -440,6 +440,7 @@ namespace DuiLib {
 		BYTE m_nOpacity; // 本控件 opacity，255=不透明
 		bool m_bOpacityInherit; // 默认 true：GetEffectiveOpacity × 祖先
 		bool m_bOpacityPropagate; // 默认 true：子孙乘算时计入本节点；false 则跳过
+		bool m_bMemBkImage; // 管理器里注册过 _dui_ctrl_bg_<this>（内存/SVG 背景图），析构时移除
 		int m_iWallpaperBleed; // -1 继承窗口；-2 solid；0~255 本控件系数
 		int m_nPaintBackgroundDepth; // PaintBackgroundColor 期间对 GetAdjustColor 套 bleed
 		int m_nBorderWidth;

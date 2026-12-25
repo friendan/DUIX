@@ -44,3 +44,28 @@
 ### 空白处右键
 
 无控件命中（布局空白/未铺满区）的右键默认被框架吞掉。给容器/根补发 `DUI_MSGTYPE_MENU` 的开关见 **[Window.md](Window.md)**「空白右键菜单」。应用层在 `Notify` 收到后可用 `CMenuWnd::Init` 弹出菜单（Demo：`CBlankMenuWnd` / `blankmenu.html`）。
+
+### 创建与释放
+
+| 方式 | 谁释放 |
+|------|--------|
+| `CMenuWnd::CreateMenu(NULL, xml, pt, &m_pm)` | **菜单关闭后自动释放**。调用方不要 `delete`，也不要长期保存返回的指针。XML 加载失败返回 `NULL`，使用前判空 |
+| `new CMenuWnd` + `Init(NULL, …)` | 调用方负责 `delete`（关闭后窗口已销毁，对象仍在） |
+| 子菜单（`MenuElement` 展开） | 库内部创建并释放；上级菜单会等子菜单先释放再释放自己 |
+
+```cpp
+CMenuWnd* pMenu = CMenuWnd::CreateMenu(NULL, _T("menu.xml"), pt, &m_pm);
+if( pMenu != NULL ) pMenu->ResizeMenu();
+// 不要保存 pMenu，也不要 delete
+```
+
+需要关闭已打开的菜单时广播，不要直接 `delete`：
+
+```cpp
+ContextMenuParam param;
+param.hWnd = m_hWnd;
+param.wParam = 1;   // 1 = 关闭全部
+CMenuWnd::GetGlobalContextMenuObserver().RBroadcast(param);
+```
+
+`WindowImplBase` 的默认托盘菜单已改为 `CreateMenu`，旧版会泄漏菜单对象。

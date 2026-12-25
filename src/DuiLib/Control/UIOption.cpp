@@ -28,7 +28,7 @@ namespace DuiLib
 
 	void COptionUI::SetManager(CPaintManagerUI* pManager, CControlUI* pParent, bool bInit)
 	{
-		CControlUI::SetManager(pManager, pParent, bInit);
+		CButtonUI::SetManager(pManager, pParent, bInit);
 		if( bInit && !m_sGroupName.IsEmpty() ) {
 			if (m_pManager) m_pManager->AddOptionGroup(m_sGroupName.GetData(), this);
 		}
@@ -339,14 +339,17 @@ namespace DuiLib
 		if( (m_uButtonState & UISTATE_SELECTED) != 0 )
 		{
 			DWORD oldTextColor = m_dwColor;
-			int iOldFont = GetFont();
+			const int iOldFont = GetFont();
+			const int iSelectedFont = GetSelectedFont();
+			const bool bSwapFont = (iSelectedFont != -1 && iSelectedFont != iOldFont);
 			if( m_dwSelectedColor != 0 ) m_dwColor = m_dwSelectedColor;
-			if( GetSelectedFont() != -1 )
-				SetFont(GetSelectedFont());
+			if( bSwapFont )
+				SetFont(iSelectedFont);
 			// 与未选中共用 Button 绘制，避免选中/未选中对齐不一致
 			CButtonUI::PaintText(ctx);
 			m_dwColor = oldTextColor;
-			SetFont(iOldFont);
+			if( bSwapFont )
+				SetFont(iOldFont);
 		}
 		else
 			CButtonUI::PaintText(ctx);

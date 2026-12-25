@@ -12,6 +12,21 @@ namespace DuiLib {
 	{
 	}
 
+	CListExUI::~CListExUI()
+	{
+		if( m_bAddMessageFilter && GetManager() != NULL ) GetManager()->RemoveNotifier(this);
+	}
+
+	void CListExUI::SetManager(CPaintManagerUI* pManager, CControlUI* pParent, bool bInit)
+	{
+		if( m_bAddMessageFilter && GetManager() != pManager ) {
+			if( GetManager() != NULL ) GetManager()->RemoveNotifier(this);
+			if( pManager != NULL ) pManager->AddNotifier(this);
+			else m_bAddMessageFilter = FALSE;
+		}
+		CListUI::SetManager(pManager, pParent, bInit);
+	}
+
 	LPCTSTR CListExUI::GetClass() const
 	{
 		return _T("XListUI");
@@ -34,7 +49,7 @@ namespace DuiLib {
 	}
 	void CListExUI::InitListCtrl()
 	{
-		if (!m_bAddMessageFilter)
+		if (!m_bAddMessageFilter && GetManager() != NULL)
 		{
 			GetManager()->AddNotifier(this);
 			m_bAddMessageFilter = TRUE;

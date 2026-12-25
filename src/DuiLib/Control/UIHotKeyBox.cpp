@@ -217,7 +217,7 @@ public:
 	void OnFinalMessage(HWND hWnd) override
 	{
 		WindowImplBase::OnFinalMessage(hWnd);
-		delete this;
+		DeleteSelf();
 	}
 
 	CDuiString GetSkinFile() override

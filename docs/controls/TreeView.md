@@ -28,7 +28,7 @@
 
 | 属性 | 说明 |
 |------|------|
-| `bsicon` / `lucide` / `tabler-outline` / `tabler-filled` / `iconpark` / `remixicon` / `twicon` | SVG 图标库 |
+| `bsicon` / `lucide` / `tabler-outline` / `tabler-filled` / `iconpark` / `remixicon` | SVG 图标库 |
 | `icon` / `icon-src` | SVG 文件或 PNG/BMP/JPG |
 | `icon-size` / `icon-gap` / `icon-position` | 尺寸、间距、方位（`left`/`right`/`top`/`bottom`） |
 | `icon-tint` / `icon-color` | **SVG**：未设则跟节点 `item-color*`（悬停/选中时 TreeNode 会 `SetColor`）。**光栅**：默认原图；`#色` 强制；`auto` 跟文字色；`none`/`original` 原图 |

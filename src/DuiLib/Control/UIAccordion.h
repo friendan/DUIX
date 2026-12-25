@@ -73,6 +73,7 @@ namespace DuiLib
 		void DoInit() override;
 
 	protected:
+		void OnDescendantRemoving(CControlUI* pControl) override;
 		void EnsureHeader();
 		void ApplyContentPadding(CControlUI* pControl);
 		void SyncContentVisibility();

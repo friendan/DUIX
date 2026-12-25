@@ -5,8 +5,8 @@
 
 namespace DuiLib
 {
-	/// 统一入口：按图标库名枚举全部内置图标（给选择器/展示用），不必分别记 7 个库类。
-	/// lib 用 XML 属性名：bsicon / iconpark / lucide / remixicon / tabler-outline / tabler-filled / twicon。
+	/// 统一入口：按图标库名枚举全部内置图标（给选择器/展示用），不必分别记 6 个库类。
+	/// lib 用 XML 属性名：bsicon / iconpark / lucide / remixicon / tabler-outline / tabler-filled。
 	class UILIB_API CIconLibrary
 	{
 	public:

@@ -185,6 +185,11 @@ namespace DuiLib {
 
 		bool Present(const RenderPresentParams& params) override;
 
+		// EndDraw/Present 报告设备丢失（D2DERR_RECREATE_TARGET、DXGI_ERROR_DEVICE_REMOVED 等）：
+		// 丢弃本表面全部 D2D/DXGI 资源，下一帧按当前设备重建，并让窗口整体重绘
+		void OnBackendLost();
+		static bool IsDeviceLostResult(HRESULT hr);
+
 	private:
 		bool EnsureBitmapRT();
 		void DestroyBitmapRT();
@@ -228,6 +233,7 @@ namespace DuiLib {
 		bool m_bPostProcessOnGdi; // 遮罩等已改 GDI，Present 前需回传 DXGI
 		RECT m_rcDirty;
 		bool m_bDirtyValid;
+		UINT m_nCompGpuGen;       // 创建 DComp 资源时的设备代号，与设备当前代号不同即须重建
 	};
 
 	// Direct2D 设备（含可选 D3D11 / DXGI / DirectComposition）
@@ -244,6 +250,9 @@ namespace DuiLib {
 		// 分层 DComp Present 所需 GPU 对象；失败不影响普通 D2D
 		bool EnsureGpu();
 		bool IsGpuReady() const { return m_bGpuReady; }
+		// 当前 D3D 设备已被移除（驱动重置/显卡切换）时释放 GPU 对象，下次 EnsureGpu 重建并递增代号
+		void OnGpuDeviceLost();
+		UINT GetGpuGeneration() const { return m_nGpuGeneration; }
 
 		ID2D1Factory* GetD2dFactory() const { return m_pFactory; }
 		ID2D1Factory1* GetD2dFactory1() const { return m_pFactory1; }
@@ -298,11 +307,13 @@ namespace DuiLib {
 		bool m_bReady;
 		bool m_bGpuReady;
 		bool m_bGpuFailed;
+		UINT m_nGpuGeneration;
 		CStdPtrArray m_aBitmapCache;
 	};
 
 	UILIB_API CD2dRenderDevice* GetD2dRenderDevice();
 	UILIB_API bool EnableD2dRenderDevice();
+	/// 固定使用 GDI。须在创建任何窗口之前调用（见 SetRenderDevice）
 	UILIB_API void EnableGdiRenderDevice();
 
 	/// 任务栏只用窗口图标，禁用 Live Preview（悬停不再抓客户区，避免整栏闪白）。

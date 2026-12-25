@@ -1021,7 +1021,10 @@ namespace DuiLib {
 
 	void CTxtWinHost::SetColor(DWORD dwColor)
 	{
-		cf.crTextColor = DuiColorToCOLORREF(SolidifyRichEditTextColor(m_re, dwColor));
+		const COLORREF cr = DuiColorToCOLORREF(SolidifyRichEditTextColor(m_re, dwColor));
+		// DoPaint 每帧都会调用；格式变更通知会让引擎回调失效，颜色不变时必须跳过，否则重绘死循环
+		if( cr == cf.crTextColor ) return;
+		cf.crTextColor = cr;
 		pserv->OnTxPropertyBitsChange(TXTBIT_CHARFORMATCHANGE, 
 			TXTBIT_CHARFORMATCHANGE);
 	}
@@ -1591,14 +1594,16 @@ namespace DuiLib {
 #else
 		textLenEx.codepage = CP_ACP;
 #endif
-		LRESULT lResult;
+		LRESULT lResult = 0;
 		TxSendMessage(EM_GETTEXTLENGTHEX, (WPARAM)&textLenEx, 0, &lResult);
 		return (long)lResult;
 	}
 
 	CDuiString CRichEditUI::GetText() const
 	{
+		if( m_pTwh == NULL ) return m_sText;
 		long lLen = GetTextLength(GTL_DEFAULT);
+		if( lLen < 0 ) lLen = 0;
 		LPTSTR lpText = NULL;
 		GETTEXTEX gt;
 		gt.flags = GT_DEFAULT;
@@ -2156,6 +2161,8 @@ namespace DuiLib {
 
 	HRESULT CRichEditUI::TxSendMessage(UINT msg, WPARAM wparam, LPARAM lparam, LRESULT *plresult) const
 	{
+		// 调用方普遍用未初始化的 lResult 接结果；未创建文本服务或提前返回时须给确定值
+		if( plresult != NULL ) *plresult = 0;
 		if( m_pTwh ) {
 			if( msg == WM_KEYDOWN && wparam == VK_RETURN ) {
 				if( !m_bWantReturn || (::GetKeyState(VK_CONTROL) < 0 && !m_bWantCtrlReturn) ) {
@@ -2171,6 +2178,7 @@ namespace DuiLib {
 	IDropTarget* CRichEditUI::GetTxDropTarget()
 	{
 		IDropTarget *pdt = NULL;
+		if( m_pTwh == NULL ) return NULL;
 		if( m_pTwh->GetTextServices()->TxGetDropTarget(&pdt) == NOERROR ) return pdt;
 		return NULL;
 	}
@@ -2278,21 +2286,35 @@ namespace DuiLib {
 			m_pHorizontalScrollBar->SetScrollPos(szPos.cx);
 			cx = m_pHorizontalScrollBar->GetScrollPos() - iLastScrollPos;
 		}
-		if( cy != 0 ) {
-			int iPos = 0;
-			if( m_pTwh && !m_bRich && m_pVerticalScrollBar && m_pVerticalScrollBar->IsVisible() ) 
-				iPos = m_pVerticalScrollBar->GetScrollPos();
-			WPARAM wParam = MAKEWPARAM(SB_THUMBPOSITION, m_pVerticalScrollBar->GetScrollPos());
-			TxSendMessage(WM_VSCROLL, wParam, 0L, 0);
-			if( m_pTwh && !m_bRich && m_pVerticalScrollBar && m_pVerticalScrollBar->IsVisible() ) {
-				if( cy > 0 && m_pVerticalScrollBar->GetScrollPos() <= iPos )
-					m_pVerticalScrollBar->SetScrollPos(iPos);
+		if( cx == 0 && cy == 0 )
+			return;
+		// WM_VSCROLL/HSCROLL 的 SB_THUMBPOSITION 高字只有 16 位；抓包详情等长文本
+		// 拖滑块时位置会截断，表现为滚动条动了内容不变。EM_SETSCROLLPOS 支持 32 位。
+		POINT pt = {};
+		pt.x = (m_pHorizontalScrollBar && m_pHorizontalScrollBar->IsVisible())
+			? m_pHorizontalScrollBar->GetScrollPos() : 0;
+		pt.y = (m_pVerticalScrollBar && m_pVerticalScrollBar->IsVisible())
+			? m_pVerticalScrollBar->GetScrollPos() : 0;
+		LRESULT lr = 0;
+		if( FAILED(TxSendMessage(EM_SETSCROLLPOS, 0, (LPARAM)&pt, &lr)) ) {
+			if( cy != 0 ) {
+				int iPos = 0;
+				if( m_pTwh && !m_bRich && m_pVerticalScrollBar && m_pVerticalScrollBar->IsVisible() )
+					iPos = m_pVerticalScrollBar->GetScrollPos();
+				WPARAM wParam = MAKEWPARAM(SB_THUMBPOSITION, m_pVerticalScrollBar->GetScrollPos() & 0xFFFF);
+				TxSendMessage(WM_VSCROLL, wParam, 0L, 0);
+				if( m_pTwh && !m_bRich && m_pVerticalScrollBar && m_pVerticalScrollBar->IsVisible() ) {
+					if( cy > 0 && m_pVerticalScrollBar->GetScrollPos() <= iPos )
+						m_pVerticalScrollBar->SetScrollPos(iPos);
+				}
+			}
+			if( cx != 0 ) {
+				WPARAM wParam = MAKEWPARAM(SB_THUMBPOSITION, m_pHorizontalScrollBar->GetScrollPos() & 0xFFFF);
+				TxSendMessage(WM_HSCROLL, wParam, 0L, 0);
 			}
 		}
-		if( cx != 0 ) {
-			WPARAM wParam = MAKEWPARAM(SB_THUMBPOSITION, m_pHorizontalScrollBar->GetScrollPos());
-			TxSendMessage(WM_HSCROLL, wParam, 0L, 0);
-		}
+		// 只读走 DWrite 自绘，必须 Invalidate，否则只动滑块不重画
+		Invalidate();
 	}
 
 	void CRichEditUI::LineUp()
@@ -2603,7 +2625,22 @@ namespace DuiLib {
 						PaintReadonlySelectionBg(ctx, this, rc);
 					DWORD clr = GetAdjustColor(dwColor != 0 ? dwColor :
 						(m_pManager != NULL ? m_pManager->GetDefaultFontColor() : 0x000000FF));
+					// DWrite 画全文时必须按滚动条偏移，否则滑块动了内容仍钉在顶部
+					RECT rcView = rc;
 					RECT rcText = rc;
+					if( m_pVerticalScrollBar && m_pVerticalScrollBar->IsVisible() ) {
+						const int cy = m_pVerticalScrollBar->GetScrollPos();
+						const int range = m_pVerticalScrollBar->GetScrollRange();
+						rcText.top -= cy;
+						rcText.bottom = rcText.top + (rc.bottom - rc.top) + range;
+					}
+					if( m_pHorizontalScrollBar && m_pHorizontalScrollBar->IsVisible() ) {
+						const int cx = m_pHorizontalScrollBar->GetScrollPos();
+						const int range = m_pHorizontalScrollBar->GetScrollRange();
+						rcText.left -= cx;
+						rcText.right = rcText.left + (rc.right - rc.left) + range;
+					}
+					CRenderClipScope textClip(ctx, rcView);
 					CDuiString sText = GetText();
 					ctx.DrawText(rcText, sText.IsEmpty() ? _T(" ") : sText.GetData(), clr, m_iFont,
 						DT_LEFT | DT_TOP | DT_WORDBREAK | DT_EDITCONTROL | DT_NOPREFIX | DT_EXPANDTABS);

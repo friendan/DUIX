@@ -286,6 +286,9 @@ public:
 		static MenuObserverImpl s_context_menu_observer;
 		return s_context_menu_observer;
 	}
+	/// 创建并弹出菜单。返回的窗口关闭后自动释放，调用方不要 delete，也不要长期保存指针；
+	/// 菜单 XML 加载失败时返回 NULL。
+	/// （自行 new CMenuWnd + Init 的一级菜单仍由调用方负责 delete）
 	static CMenuWnd* CreateMenu(CMenuElementUI* pOwner, STRINGorID xml, POINT point,
 		CPaintManagerUI* pMainPaintManager, CStdStringPtrMap* pMenuCheckInfo = NULL,
 		DWORD dwAlignment = eMenuAlignment_Left | eMenuAlignment_Top);
@@ -339,6 +342,14 @@ public:
     CMenuElementUI* m_pOwner;
     CMenuUI*	m_pLayout;
 	DWORD		m_dwAlignment;	//菜单对齐方式
+
+private:
+	void TryDeleteSelf();
+
+	bool m_bAutoDelete;			// CreateMenu 创建的一级菜单：关闭后自行释放
+	bool m_bFinalized;			// 窗口已销毁
+	int m_nChildMenus;			// 尚未释放的子菜单数；子菜单项归本菜单所有，须等它们先释放
+	CMenuWnd* m_pParentMenu;	// 被本子菜单计数的上级菜单
 };
 
 class CListContainerElementUI;
@@ -351,15 +362,17 @@ public:
     CMenuElementUI();
 	~CMenuElementUI();
 
-    LPCTSTR GetClass() const;
-    LPVOID GetInterface(LPCTSTR pstrName);
-	void SetManager(CPaintManagerUI* pManager, CControlUI* pParent, bool bInit = true);
-    bool DoPaint(IRenderContext& ctx, const RECT& rcPaint, CControlUI* pStopControl);
-	void DrawItemText(IRenderContext& ctx, const RECT& rcItem);
+    LPCTSTR GetClass() const override;
+    LPVOID GetInterface(LPCTSTR pstrName) override;
+	UINT GetControlFlags() const override;
+	bool PreferClientHit() const override;
+	void SetManager(CPaintManagerUI* pManager, CControlUI* pParent, bool bInit = true) override;
+    bool DoPaint(IRenderContext& ctx, const RECT& rcPaint, CControlUI* pStopControl) override;
+	void DrawItemText(IRenderContext& ctx, const RECT& rcItem) override;
 	void DrawIconGutterLine(IRenderContext& ctx, const RECT& rcItem);
-	SIZE EstimateSize(SIZE szAvailable);
+	SIZE EstimateSize(SIZE szAvailable) override;
 
-	void DoEvent(TEventUI& event);
+	void DoEvent(TEventUI& event) override;
 
 	CMenuWnd* GetMenuWnd();
 	void CreateMenuWnd();
@@ -385,7 +398,7 @@ public:
 	void SetShowExplandIcon(bool bShow);
 	void DrawItemExpland(IRenderContext& ctx, const RECT& rcItem);
 
-	void SetAttribute(LPCTSTR pstrName, LPCTSTR pstrValue);
+	void SetAttribute(LPCTSTR pstrName, LPCTSTR pstrValue) override;
 
 	MenuItemInfo* GetItemInfo(LPCTSTR pstrName);
 	MenuItemInfo* SetItemInfo(LPCTSTR pstrName, bool bChecked);

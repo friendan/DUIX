@@ -185,7 +185,14 @@ namespace DuiLib {
 			pMedDest->hEnhMetaFile = (HENHMETAFILE)OleDuplicateData(pMedSrc->hEnhMetaFile,pFmtSrc->cfFormat, NULL);
 			break;
 		case TYMED_FILE:
-			pMedSrc->lpszFileName = (LPOLESTR)OleDuplicateData(pMedSrc->lpszFileName,pFmtSrc->cfFormat, NULL);
+			// 文件名是 CoTaskMem 分配的宽字符串（ReleaseStgMedium 用 CoTaskMemFree 释放），不是句柄
+			pMedDest->lpszFileName = NULL;
+			if( pMedSrc->lpszFileName != NULL ) {
+				size_t cb = (wcslen(pMedSrc->lpszFileName) + 1) * sizeof(OLECHAR);
+				pMedDest->lpszFileName = (LPOLESTR)::CoTaskMemAlloc(cb);
+				if( pMedDest->lpszFileName != NULL )
+					memcpy(pMedDest->lpszFileName, pMedSrc->lpszFileName, cb);
+			}
 			break;
 		case TYMED_ISTREAM:
 			pMedDest->pstm = pMedSrc->pstm;
@@ -562,17 +569,20 @@ namespace DuiLib {
 
 		if(m_pDropTargetHelper) m_pDropTargetHelper->Drop(pDataObj, (LPPOINT)&pt, *pdwEffect);
 
+		bool bDropped = false;
 		if(QueryDrop(grfKeyState, pdwEffect)) {
 			if(m_bAllowDrop && m_pSupportedFrmt != NULL) {
 				STGMEDIUM medium;
 				if(pDataObj->GetData(m_pSupportedFrmt, &medium) == S_OK) {
+					bDropped = true;
 					if(OnDrop(m_pSupportedFrmt, medium, pdwEffect)) //does derive class wants us to free medium?
 						ReleaseStgMedium(&medium);
 				}
 			}
 		}
 		m_bAllowDrop=false;
-		*pdwEffect = DROPEFFECT_NONE;
+		// 成功放下时保留 QueryDrop/OnDrop 给出的效果，拖放源据此决定是否删除原数据（MOVE）
+		if( !bDropped ) *pdwEffect = DROPEFFECT_NONE;
 		m_pSupportedFrmt = NULL;
 		return S_OK;
 	}

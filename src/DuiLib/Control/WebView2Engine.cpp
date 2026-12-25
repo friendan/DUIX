@@ -37,6 +37,23 @@ namespace DuiLib
 		// 引擎 Destroy 时摘除自身条目。仅 UI 线程访问（Apply/Destroy/完成回调同线程）。
 		std::map<CWebView2Engine*, std::wstring> g_mapDocScriptId;
 
+		// 异步完成回调（环境/控制器创建、GetFavicon、ExecuteScript、AddScript…）可能晚于引擎
+		// Destroy/析构，甚至晚于同地址上的新引擎 Create 才到达。回调捕获 <引擎, 代号>，
+		// 先经 IsEngineAlive 校验再碰引擎；Create 登记新代号，Destroy 注销。仅 UI 线程访问。
+		std::map<CWebView2Engine*, UINT> g_mapEngineGen;
+		UINT g_nEngineGen = 0;
+
+		UINT EngineGen(CWebView2Engine* p)
+		{
+			std::map<CWebView2Engine*, UINT>::iterator it = g_mapEngineGen.find(p);
+			return it != g_mapEngineGen.end() ? it->second : 0;
+		}
+
+		bool IsEngineAlive(CWebView2Engine* p, UINT gen)
+		{
+			return gen != 0 && EngineGen(p) == gen;
+		}
+
 		COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS MouseKeysFromWParam(WPARAM wParam)
 		{
 			int keys = COREWEBVIEW2_MOUSE_EVENT_VIRTUAL_KEYS_NONE;
@@ -302,12 +319,17 @@ namespace DuiLib
 	HRESULT CWebView2Engine::StartWindowController(ICoreWebView2Environment* env)
 	{
 		CWebView2Engine* self = this;
+		const UINT gen = EngineGen(this);
 		m_sEffectiveHost = _T("window");
 		m_bCompositionActive = false;
 		return env->CreateCoreWebView2Controller(
 			m_hParent,
 			Callback<ICoreWebView2CreateCoreWebView2ControllerCompletedHandler>(
-				[self, env](HRESULT result2, ICoreWebView2Controller* controller) -> HRESULT {
+				[self, gen, env](HRESULT result2, ICoreWebView2Controller* controller) -> HRESULT {
+					if( !IsEngineAlive(self, gen) ) {
+						if( controller ) controller->Close();
+						return S_OK;
+					}
 					if( FAILED(result2) || controller == NULL ) return result2;
 					// 缓存环境引用：WebResourceRequested 拦截需 env->CreateWebResourceResponse 构造响应
 					self->m_pEnv = env;
@@ -331,11 +353,18 @@ namespace DuiLib
 			return StartWindowController(env);
 
 		CWebView2Engine* self = this;
+		const UINT gen = EngineGen(this);
 		ComPtr<ICoreWebView2Environment> envKeep(env);
 		return env3->CreateCoreWebView2CompositionController(
 			m_hParent,
 			Callback<ICoreWebView2CreateCoreWebView2CompositionControllerCompletedHandler>(
-				[self, envKeep](HRESULT result2, ICoreWebView2CompositionController* compController) -> HRESULT {
+				[self, gen, envKeep](HRESULT result2, ICoreWebView2CompositionController* compController) -> HRESULT {
+					if( !IsEngineAlive(self, gen) ) {
+						ComPtr<ICoreWebView2Controller> stale;
+						if( compController && SUCCEEDED(compController->QueryInterface(IID_PPV_ARGS(&stale))) && stale )
+							stale->Close();
+						return S_OK;
+					}
 					if( FAILED(result2) || compController == NULL ) {
 						self->DestroyCompHost();
 						if( envKeep )
@@ -434,11 +463,14 @@ namespace DuiLib
 #endif
 
 		CWebView2Engine* self = this;
+		const UINT gen = ++g_nEngineGen;
+		g_mapEngineGen[this] = gen;
 		const bool wantComp = WantComposition();
 		HRESULT hr = CreateCoreWebView2EnvironmentWithOptions(
 			NULL, userData, NULL,
 			Callback<ICoreWebView2CreateCoreWebView2EnvironmentCompletedHandler>(
-				[self, wantComp](HRESULT result, ICoreWebView2Environment* env) -> HRESULT {
+				[self, gen, wantComp](HRESULT result, ICoreWebView2Environment* env) -> HRESULT {
+					if( !IsEngineAlive(self, gen) ) return S_OK;
 					if( FAILED(result) || env == NULL || self->m_hParent == NULL )
 						return result;
 					if( wantComp )
@@ -476,10 +508,12 @@ namespace DuiLib
 		//    写成员（查全局表，条目不存在即丢弃），引擎销毁路径统一从表中摘除。
 		g_mapDocScriptId[this].clear();
 		CWebView2Engine* self = this;
+		const UINT gen = EngineGen(this);
 		HRESULT hr = m_pWebView->AddScriptToExecuteOnDocumentCreated(
 			js.c_str(),
 			Callback<ICoreWebView2AddScriptToExecuteOnDocumentCreatedCompletedHandler>(
-				[self](HRESULT errorCode, LPCWSTR id) -> HRESULT {
+				[self, gen](HRESULT errorCode, LPCWSTR id) -> HRESULT {
+					if( !IsEngineAlive(self, gen) ) return S_OK;
 					if( FAILED(errorCode) || id == NULL || id[0] == L'\0' )
 						return S_OK;
 					std::map<CWebView2Engine*, std::wstring>::iterator it =
@@ -674,9 +708,11 @@ namespace DuiLib
 		if( FAILED(m_pWebView->QueryInterface(IID_PPV_ARGS(&wv15))) || !wv15 ) return;
 
 		CWebView2Engine* self = this;
+		const UINT gen = EngineGen(this);
 		wv15->GetFavicon(COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG,
 			Callback<ICoreWebView2GetFaviconCompletedHandler>(
-				[self](HRESULT errorCode, IStream* stream) -> HRESULT {
+				[self, gen](HRESULT errorCode, IStream* stream) -> HRESULT {
+					if( !IsEngineAlive(self, gen) ) return S_OK;
 					if( self->m_pHostEvents == NULL || self->m_pFacade == NULL ) return S_OK;
 					if( FAILED(errorCode) || stream == NULL ) {
 						self->m_pHostEvents->OnFaviconChanged(self->m_pFacade, NULL, 0);
@@ -694,6 +730,7 @@ namespace DuiLib
 
 	void CWebView2Engine::Destroy()
 	{
+		g_mapEngineGen.erase(this);
 		if( m_pWebView ) {
 			if( m_tokNavStarting.value ) m_pWebView->remove_NavigationStarting(m_tokNavStarting);
 			if( m_tokNavCompleted.value ) m_pWebView->remove_NavigationCompleted(m_tokNavCompleted);
@@ -910,6 +947,7 @@ namespace DuiLib
 	{
 		if( m_pWebView == NULL || script == NULL || *script == _T('\0') ) return;
 		CWebView2Engine* self = this;
+		const UINT gen = EngineGen(this);
 #ifdef _UNICODE
 		LPCWSTR js = script;
 #else
@@ -918,7 +956,8 @@ namespace DuiLib
 #endif
 		m_pWebView->ExecuteScript(js,
 			Callback<ICoreWebView2ExecuteScriptCompletedHandler>(
-				[self](HRESULT errorCode, LPCWSTR resultObjectAsJson) -> HRESULT {
+				[self, gen](HRESULT errorCode, LPCWSTR resultObjectAsJson) -> HRESULT {
+					if( !IsEngineAlive(self, gen) ) return S_OK;
 					if( self->m_pHostEvents && self->m_pFacade ) {
 						bool ok = SUCCEEDED(errorCode);
 #ifdef _UNICODE

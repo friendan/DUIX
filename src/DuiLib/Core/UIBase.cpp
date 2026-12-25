@@ -216,8 +216,42 @@ void CNotifyPump::NotifyPump(TNotifyUI& msg)
 
 //////////////////////////////////////////////////////////////////////////
 ///
-CWindowWnd::CWindowWnd() : m_hWnd(NULL), m_OldWndProc(::DefWindowProc), m_bSubclassed(false), m_bUnicode(false), m_bFakeModal(false)
+CWindowWnd::CWindowWnd() : m_hWnd(NULL), m_OldWndProc(::DefWindowProc), m_bSubclassed(false), m_bUnicode(false), m_bFakeModal(false),
+    m_pDispatchTop(NULL), m_bDeletePending(false), m_hIconBig(NULL), m_hIconSmall(NULL)
 {
+}
+
+CWindowWnd::~CWindowWnd()
+{
+    CDispatchGuard::MarkOwnerDead(m_pDispatchTop);
+    m_pDispatchTop = NULL;
+    // 对象先于 HWND 销毁：断开关联，后续消息走默认处理，不再进入已释放的对象
+    if( m_hWnd != NULL && ::IsWindow(m_hWnd) ) {
+        if( reinterpret_cast<CWindowWnd*>(::GetWindowLongPtr(m_hWnd, GWLP_USERDATA)) == this )
+            ::SetWindowLongPtr(m_hWnd, GWLP_USERDATA, 0L);
+        if( reinterpret_cast<CWindowWnd*>(::GetProp(m_hWnd, _T("WndX"))) == this )
+            ::RemoveProp(m_hWnd, _T("WndX"));
+    }
+}
+
+void CWindowWnd::DeleteSelf()
+{
+    if( m_pDispatchTop != NULL ) {
+        m_bDeletePending = true;
+        return;
+    }
+    delete this;
+}
+
+LRESULT CWindowWnd::DispatchWindowMessage(UINT uMsg, WPARAM wParam, LPARAM lParam)
+{
+    CDispatchGuard guard(m_pDispatchTop);
+    LRESULT lRes = HandleMessage(uMsg, wParam, lParam);
+    // 处理过程中对象可能已被外部 delete，此时不能再碰成员
+    if( guard.IsOwnerDead() ) return lRes;
+    guard.Leave();
+    if( m_bDeletePending && m_pDispatchTop == NULL ) delete this;
+    return lRes;
 }
 
 HWND CWindowWnd::GetHWND() const 
@@ -314,12 +348,14 @@ UINT CWindowWnd::ShowModal()
 {
     ASSERT(::IsWindow(m_hWnd));
     UINT nRet = 0;
-    HWND hWndParent = GetWindowOwner(m_hWnd);
-    ::ShowWindow(m_hWnd, SW_SHOWNORMAL);
+    // 窗口可能在 OnFinalMessage 里 delete this；循环内只能用局部句柄，不能再读成员
+    const HWND hWnd = m_hWnd;
+    HWND hWndParent = GetWindowOwner(hWnd);
+    ::ShowWindow(hWnd, SW_SHOWNORMAL);
     ::EnableWindow(hWndParent, FALSE);
     MSG msg = { 0 };
-    while( ::IsWindow(m_hWnd) && ::GetMessage(&msg, NULL, 0, 0) ) {
-        if( msg.message == WM_CLOSE && msg.hwnd == m_hWnd ) {
+    while( ::IsWindow(hWnd) && ::GetMessage(&msg, NULL, 0, 0) ) {
+        if( msg.message == WM_CLOSE && msg.hwnd == hWnd ) {
             nRet = (int)msg.wParam;
             ::EnableWindow(hWndParent, TRUE);
             ::SetFocus(hWndParent);
@@ -481,12 +517,22 @@ void CWindowWnd::SetIcon(UINT nRes)
 		LR_DEFAULTCOLOR);
 	ASSERT(hIcon);
 	::SendMessage(m_hWnd, WM_SETICON, (WPARAM) TRUE, (LPARAM) hIcon);
+	if( m_hIconBig != NULL && m_hIconBig != hIcon ) ::DestroyIcon(m_hIconBig);
+	m_hIconBig = hIcon;
 
 	hIcon = (HICON)::LoadImage(CPaintManagerUI::GetInstance(), MAKEINTRESOURCE(nRes), IMAGE_ICON,
 		(::GetSystemMetrics(SM_CXICON) + 15) & ~15, (::GetSystemMetrics(SM_CYICON) + 15) & ~15,	// 防止高DPI下图标模糊
 		LR_DEFAULTCOLOR);
 	ASSERT(hIcon);
 	::SendMessage(m_hWnd, WM_SETICON, (WPARAM) FALSE, (LPARAM) hIcon);
+	if( m_hIconSmall != NULL && m_hIconSmall != hIcon ) ::DestroyIcon(m_hIconSmall);
+	m_hIconSmall = hIcon;
+}
+
+void CWindowWnd::DestroyOwnedIcons()
+{
+	if( m_hIconBig != NULL ) { ::DestroyIcon(m_hIconBig); m_hIconBig = NULL; }
+	if( m_hIconSmall != NULL ) { ::DestroyIcon(m_hIconSmall); m_hIconSmall = NULL; }
 }
 
 bool CWindowWnd::RegisterWindowClass()
@@ -577,6 +623,7 @@ LRESULT CALLBACK CWindowWnd::__WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPAR
             ::SetWindowLongPtr(pThis->m_hWnd, GWLP_USERDATA, 0L);
             if( pThis->m_bSubclassed ) pThis->Unsubclass();
             pThis->m_hWnd = NULL;
+            pThis->DestroyOwnedIcons();
             pThis->OnFinalMessage(hWnd);
             return lRes;
         }
@@ -588,7 +635,7 @@ LRESULT CALLBACK CWindowWnd::__WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPAR
             CTrayIcon::RestoreWindowToTaskbarIfNeeded(hWnd);
     }
     if( pThis != NULL ) {
-        return pThis->HandleMessage(uMsg, wParam, lParam);
+        return pThis->DispatchWindowMessage(uMsg, wParam, lParam);
     } 
     else {
         return ::DefWindowProc(hWnd, uMsg, wParam, lParam);
@@ -611,6 +658,7 @@ LRESULT CALLBACK CWindowWnd::__ControlProc(HWND hWnd, UINT uMsg, WPARAM wParam, 
             if( pThis->m_bSubclassed ) pThis->Unsubclass();
             ::SetProp(hWnd, _T("WndX"), NULL);
             pThis->m_hWnd = NULL;
+            pThis->DestroyOwnedIcons();
             pThis->OnFinalMessage(hWnd);
             return lRes;
         }
@@ -621,7 +669,7 @@ LRESULT CALLBACK CWindowWnd::__ControlProc(HWND hWnd, UINT uMsg, WPARAM wParam, 
             CTrayIcon::RestoreWindowToTaskbarIfNeeded(hWnd);
     }
     if( pThis != NULL ) {
-        return pThis->HandleMessage(uMsg, wParam, lParam);
+        return pThis->DispatchWindowMessage(uMsg, wParam, lParam);
     } 
     else {
         return ::DefWindowProc(hWnd, uMsg, wParam, lParam);

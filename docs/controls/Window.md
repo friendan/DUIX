@@ -114,7 +114,7 @@ SetCaptionDblClkMaximize(true);        // WindowImplBase 转发
 
 ## WindowImplBase（业务窗基类）
 
-自定义皮肤窗继承 `WindowImplBase`，`Create(owner, …)` + `ShowModal()` / `ShowModalFake()`。
+自定义皮肤窗继承 `WindowImplBase`，`Create(owner, …)` + `ShowModal()` / `ShowModalFake()`。消息映射 / `override` / **布局刷新（勿 `SetPos(GetPos())`）** 见 [WinImplBase.md](WinImplBase.md)。
 
 | API | 默认 | 说明 |
 |-----|------|------|

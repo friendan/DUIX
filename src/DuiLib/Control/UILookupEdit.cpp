@@ -241,7 +241,7 @@ namespace DuiLib {
 			m_pOwner->m_uButtonState &= ~UISTATE_PUSHED;
 			m_pOwner->Invalidate();
 		}
-		delete this;
+		DeleteSelf();
 	}
 
 	void CLookupWnd::Init(CLookupEditUI* pOwner)
@@ -861,22 +861,33 @@ namespace DuiLib {
 		return CContainerUI::AddAt(pControl, iIndex);
 	}
 
+	CLookupEditUI::~CLookupEditUI()
+	{
+		if( m_pWindow != NULL && ::IsWindow(m_pWindow->GetHWND()) )
+			::DestroyWindow(m_pWindow->GetHWND());
+		m_pWindow = NULL;
+	}
+
 	bool CLookupEditUI::Activate()
 	{
 		if( !CControlUI::Activate() ) return false;
 		if( m_pWindow != NULL ) return true;
+		// 下面的 ShowModal 会跑嵌套消息循环，返回后还要访问 this：期间禁止延迟删除落地
+		CPaintManagerUI::CDispatchScope scope(m_pManager);
 		if( m_pManager != NULL ) m_pManager->SendNotify(this, DUI_MSGTYPE_DROPDOWN);
 
 		m_iPendingPick = -1;
 		CLookupWnd* pWnd = new CLookupWnd();
 		m_pWindow = pWnd;
 		pWnd->Init(this);
+		if( m_pWindow != pWnd ) return false; // Init 期间窗口已销毁并自行释放
 		if( pWnd->GetHWND() == NULL ) {
 			m_pWindow = NULL;
 			delete pWnd;
 			return false;
 		}
 		pWnd->ShowModal();
+		if( scope.IsManagerDead() ) return false;
 
 		if( m_iPendingPick >= 0 ) {
 			const int iOld = m_iCurSel;
@@ -918,10 +929,9 @@ namespace DuiLib {
 			Invalidate();
 		}
 		if( event.Type == UIEVENT_BUTTONDOWN || event.Type == UIEVENT_DBLCLICK ) {
-			if( IsEnabled() ) {
-				Activate();
-				m_uButtonState |= UISTATE_PUSHED | UISTATE_CAPTURED;
-			}
+			// Activate 内跑模态循环，鼠标抬起已被弹层消费；返回后不再置按下/捕获态。
+			// 返回 false 可能是宿主窗口已在弹层期间销毁，此后不能再碰成员
+			if( IsEnabled() && Activate() ) Invalidate();
 			return;
 		}
 		if( event.Type == UIEVENT_BUTTONUP ) {

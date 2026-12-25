@@ -444,9 +444,7 @@ namespace DuiLib {
 			pIcon->SetFixedHeight(kToastIconSize);
 			if( !m_opts.m_sIconLib.IsEmpty() && !m_opts.m_sIconName.IsEmpty() ) {
 				pIcon->SetAttribute(m_opts.m_sIconLib.GetData(), m_opts.m_sIconName.GetData());
-				// twemoji 多色，不套 kind 前景色
-				if( m_opts.m_sIconLib.CompareNoCase(_T("twicon")) != 0 )
-					pIcon->SetColor(dwFg);
+				pIcon->SetColor(dwFg);
 			}
 			else {
 				pIcon->SetAttribute(_T("tabler-filled"), KindFilledIcon(m_opts.m_kind));
@@ -1001,7 +999,7 @@ namespace DuiLib {
 	{
 		DetachOwnerTrack();
 		UnregisterToast(m_hWnd);
-		delete this;
+		DeleteSelf();
 	}
 
 	void CToastWnd::Notify(TNotifyUI& msg)

@@ -387,6 +387,8 @@ namespace
 		m_bMouseCapture(false),
 		m_bUsedVirtualWnd(false),
 		m_bAsyncNotifyPosted(false),
+		m_pDispatchTop(NULL),
+		m_nCleanupHidden(0),
 		m_bForceUseSharedRes(false),
 		m_pDPI(NULL),
 		m_bUseGdiplusText(false),
@@ -395,6 +397,8 @@ namespace
 		m_bDragMode(false),
 		m_hDragBitmap(NULL)
 	{
+		m_bNoActivate = false;
+		m_bIsPainting = false;
 		if (m_SharedResInfo.m_DefaultFontInfo.sFontName.IsEmpty())
 		{
 			m_SharedResInfo.m_dwDefaultDisabledColor = 0xA7A6AAFF;
@@ -467,6 +471,8 @@ namespace
 	CPaintManagerUI::~CPaintManagerUI()
 	{
 		DUI_EXIT_SCOPE(L"~CPaintManagerUI");
+		CDispatchGuard::MarkOwnerDead(m_pDispatchTop);
+		m_pDispatchTop = NULL;
 		// Delete the control-tree structures
 		{
 			DUI_EXIT_SCOPE(L"~PM delayed/async/root");
@@ -1717,8 +1723,40 @@ namespace
 		return m_trh;
 	}
 
+	CPaintManagerUI::CDispatchScope::CDispatchScope(CPaintManagerUI* pManager)
+		: m_pManager(pManager)
+		, m_pUnusedTop(NULL)
+		, m_guard(pManager != NULL ? pManager->m_pDispatchTop : m_pUnusedTop)
+	{
+	}
+
+	CPaintManagerUI::CDispatchScope::~CDispatchScope()
+	{
+		if( m_pManager == NULL || m_guard.IsOwnerDead() ) return;
+		m_guard.Leave();
+		// 嵌套循环里被推迟的清理，回到最外层后补投一次
+		if( m_pManager->m_pDispatchTop == NULL && !m_pManager->m_aDelayedCleanup.IsEmpty()
+			&& m_pManager->m_hWndPaint != NULL && ::IsWindow(m_pManager->m_hWndPaint) )
+			m_pManager->PostAsyncNotify();
+	}
+
+	void CPaintManagerUI::HideDeferredCleanup()
+	{
+		if( m_nCleanupHidden >= m_aDelayedCleanup.GetSize() ) return;
+		// 控件已摘树但要等外层返回才删：先隐藏，避免其子窗口（Edit / WebView 等）残留在界面上。
+		// 隐藏可能把焦点拉回本窗口，处理完还给当前的模态窗。
+		HWND hFocus = ::GetFocus();
+		while( m_nCleanupHidden < m_aDelayedCleanup.GetSize() ) {
+			CControlUI* pControl = static_cast<CControlUI*>(m_aDelayedCleanup[m_nCleanupHidden++]);
+			pControl->SetInternVisible(false);
+		}
+		if( m_pFocus != NULL && !IsControlAlive(m_pFocus) ) SetFocus(NULL);
+		if( hFocus != NULL && hFocus != ::GetFocus() && ::IsWindow(hFocus) ) ::SetFocus(hFocus);
+	}
+
 	bool CPaintManagerUI::PreMessageHandler(UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT& lRes)
 	{
+		CDispatchScope scope(this);
 		for( int i = 0; i < m_aPreMessageFilters.GetSize(); i++ ) 
 		{
 			bool bHandled = false;
@@ -1779,6 +1817,7 @@ namespace
 	bool CPaintManagerUI::MessageHandler(UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT& lRes)
 	{
 		if( m_hWndPaint == NULL ) return false;
+		CDispatchScope scope(this);
 		// Cycle through listeners
 		for( int i = 0; i < m_aMessageFilters.GetSize(); i++ ) 
 		{
@@ -1827,9 +1866,16 @@ namespace
 		switch( uMsg ) {
 		case UIMSG_ASYNC_NOTIFY:
 			{
-				for( int i = 0; i < m_aDelayedCleanup.GetSize(); i++ ) 
-					delete static_cast<CControlUI*>(m_aDelayedCleanup[i]);
-				m_aDelayedCleanup.Empty();
+				if( scope.IsOutermost() ) {
+					for( int i = 0; i < m_aDelayedCleanup.GetSize(); i++ ) 
+						delete static_cast<CControlUI*>(m_aDelayedCleanup[i]);
+					m_aDelayedCleanup.Empty();
+					m_nCleanupHidden = 0;
+				}
+				else {
+					// 处于嵌套消息循环：外层可能正在执行这些控件的事件函数，等最外层返回再删
+					HideDeferredCleanup();
+				}
 				
 				m_bAsyncNotifyPosted = false;
 
@@ -1838,9 +1884,11 @@ namespace
 					m_aAsyncNotify.Remove(0);
 					if( pMsg->pSender != NULL ) {
 						if( pMsg->pSender->OnNotify ) pMsg->pSender->OnNotify(pMsg);
+						if( scope.IsManagerDead() ) { delete pMsg; return true; }
 					}
 					for( int j = 0; j < m_aNotifiers.GetSize(); j++ ) {
 						static_cast<INotifyUI*>(m_aNotifiers[j])->Notify(*pMsg);
+						if( scope.IsManagerDead() ) { delete pMsg; return true; }
 					}
 					delete pMsg;
 				}
@@ -1866,7 +1914,7 @@ namespace
                 if (m_pEventRClick != NULL)
                 {
                     event.Type = UIEVENT_RBUTTONUP;
-                    event.pSender = m_pEventClick;
+                    event.pSender = m_pEventRClick;
                     m_pEventRClick->Event(event);
                 }
 
@@ -2122,20 +2170,19 @@ namespace
 							rcLayeredClient.right -= m_rcLayeredPadding.right;
 							rcLayeredClient.bottom -= m_rcLayeredPadding.bottom;
 
+							// 遮罩须与离屏位图同尺寸（resize 后要重建），否则 ApplyLayeredMask 会越界读
+							bool bRebuildMask = m_bLayeredChanged;
 							if( m_pBackgroundSurface == NULL ) {
 								m_pBackgroundSurface = GetRenderDevice()->CreateSurface();
-								m_pBackgroundSurface->Ensure((int)dwWidth, (int)dwHeight, m_hDcPaint);
-								BYTE* pBgBits = m_pBackgroundSurface->GetBits();
-								::ZeroMemory(pBgBits, dwWidth * dwHeight * 4);
-								HDC hBgDC = reinterpret_cast<HDC>(m_pBackgroundSurface->GetNativeTarget());
-								COwnedRenderContextScope bgScope(this, hBgDC);
-								CRenderClipScope clip(bgScope.GetContext(), rcLayeredClient);
-								bgScope.GetContext().DrawImageInfo(rcLayeredClient, rcLayeredClient, &m_diLayered);
+								bRebuildMask = true;
 							}
-							else if( m_bLayeredChanged ) {
-								m_pBackgroundSurface->Ensure((int)dwWidth, (int)dwHeight, m_hDcPaint);
-								BYTE* pBgBits = m_pBackgroundSurface->GetBits();
-								::ZeroMemory(pBgBits, dwWidth * dwHeight * 4);
+							else if( m_pBackgroundSurface->GetWidth() != (int)dwWidth
+								|| m_pBackgroundSurface->GetHeight() != (int)dwHeight ) {
+								bRebuildMask = true;
+							}
+							if( bRebuildMask && m_pBackgroundSurface->Ensure((int)dwWidth, (int)dwHeight, m_hDcPaint)
+								&& m_pBackgroundSurface->GetBits() != NULL ) {
+								::ZeroMemory(m_pBackgroundSurface->GetBits(), dwWidth * dwHeight * 4);
 								HDC hBgDC = reinterpret_cast<HDC>(m_pBackgroundSurface->GetNativeTarget());
 								COwnedRenderContextScope bgScope(this, hBgDC);
 								CRenderClipScope clip(bgScope.GetContext(), rcLayeredClient);
@@ -2438,7 +2485,36 @@ namespace
 					m_bMouseTracking = false;
 					POINT ptClient = pt;
 					::ScreenToClient(m_hWndPaint, &ptClient);
-					SyncToolTipWithHover(FindControl(ptClient));
+					CControlUI* pHoverNow = FindControl(ptClient);
+					SyncToolTipWithHover(pHoverNow);
+					// 光标移入非客户区（如 action="title" 的 HTCAPTION 拖窗区）后，客户区
+					// 不会再收到 WM_MOUSEMOVE；若只同步 tooltip 而不校正热态，原控件的
+					// hover 外观会永久停住（典型：标题栏关闭按钮移开后一直保持红色底）。
+					// 这里按真实坐标补一次 hover 切换，语义与 WM_MOUSEMOVE 分支一致；
+					// 不 re-arm TME，遵循上面注释的原意，避免与拖窗抢消息。
+					if( !IsCaptured() && pHoverNow != m_pEventHover ) {
+						TEventUI event = { 0 };
+						event.ptMouse = ptClient;
+						event.dwTimestamp = ::GetTickCount();
+						event.wKeyState = (WORD)MapKeyState();
+						if( m_pEventHover != NULL ) {
+							event.Type = UIEVENT_MOUSELEAVE;
+							event.pSender = m_pEventHover;
+							m_pEventHover->Event(event);
+							if( m_pTipPending == m_pEventHover || m_pTipShown == m_pEventHover )
+								HideControlToolTip();
+							m_pEventHover = NULL;
+						}
+						if( pHoverNow != NULL ) {
+							event.Type = UIEVENT_MOUSEENTER;
+							event.pSender = pHoverNow;
+							// 先登记再派发：派发中控件若被删除，ReapObjects 会清掉该指针
+							m_pEventHover = pHoverNow;
+							pHoverNow->Event(event);
+							if( m_pEventHover == pHoverNow && !pHoverNow->GetToolTip().IsEmpty() )
+								ScheduleControlToolTip(pHoverNow);
+						}
+					}
 					break;
 				}
 				HideControlToolTip();
@@ -2557,8 +2633,9 @@ namespace
 					if( pNewHover != m_pEventHover && pNewHover != NULL ) {
 						event.Type = UIEVENT_MOUSEENTER;
 						event.pSender = pNewHover;
-						pNewHover->Event(event);
 						m_pEventHover = pNewHover;
+						pNewHover->Event(event);
+						if( m_pEventHover != pNewHover ) break;
 						if( !pNewHover->GetToolTip().IsEmpty() )
 							ScheduleControlToolTip(pNewHover);
 					}
@@ -2667,8 +2744,8 @@ namespace
 				event.lParam = lParam;
 				event.wKeyState = (WORD)wParam;
 				event.dwTimestamp = ::GetTickCount();
-				pControl->Event(event);
 				m_pEventClick = pControl;
+				pControl->Event(event);
 			}
 			break;
 		case WM_LBUTTONUP:
@@ -2712,8 +2789,8 @@ namespace
 				event.ptMouse = pt;
 				event.wKeyState = (WORD)wParam;
 				event.dwTimestamp = ::GetTickCount();
-				pControl->Event(event);
 				m_pEventRClick = pControl;
+				pControl->Event(event);
 			}
 			break;
 		case WM_RBUTTONUP:
@@ -2758,8 +2835,8 @@ namespace
 				event.ptMouse = pt;
 				event.wKeyState = (WORD)wParam;
 				event.dwTimestamp = ::GetTickCount();
-				pControl->Event(event);
 				m_pEventClick = pControl;
+				pControl->Event(event);
 			}
 			break;
 		case WM_MBUTTONUP:
@@ -2767,18 +2844,21 @@ namespace
 				if(m_bMouseCapture) ReleaseCapture();
 				POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
 				m_ptLastMousePos = pt;
-				m_pEventClick = FindControl(pt);
-				if(m_pEventClick == NULL) break;
+				// 中键按下时记下的 m_pEventClick 到此结束；留着不清，之后的鼠标移动/左键抬起
+				// 会被当成对它的拖动/点击
+				m_pEventClick = NULL;
+				CControlUI* pCtrl = FindControl(pt);
+				if(pCtrl == NULL) break;
 
 				TEventUI event = { 0 };
 				event.Type = UIEVENT_MBUTTONUP;
-				event.pSender = m_pEventClick;
+				event.pSender = pCtrl;
 				event.wParam = wParam;
 				event.lParam = lParam;
 				event.ptMouse = pt;
 				event.wKeyState = (WORD)wParam;
 				event.dwTimestamp = ::GetTickCount();
-				m_pEventClick->Event(event);
+				pCtrl->Event(event);
 			}
 			break;
 		case WM_CONTEXTMENU:
@@ -3092,20 +3172,27 @@ namespace
 
 	void CPaintManagerUI::ReapObjects(CControlUI* pControl)
 	{
+		if( pControl == NULL ) return;
 		if( pControl == m_pEventKey ) m_pEventKey = NULL;
 		if( pControl == m_pEventHover ) m_pEventHover = NULL;
         if (pControl == m_pEventClick) m_pEventClick = NULL;
         if (pControl == m_pEventRClick) m_pEventRClick = NULL;
 		if( pControl == m_pFocus ) m_pFocus = NULL;
 		KillTimer(pControl);
+		RemovePostPaint(pControl);
+		RemoveAliveControl(pControl);
 		const CDuiString& sName = pControl->GetName();
 		if( !sName.IsEmpty() ) {
 			if( pControl == FindControl(sName.GetData()) ) m_mNameHash.Remove(sName);
 		}
-		for( int i = 0; i < m_aAsyncNotify.GetSize(); i++ ) {
+		if( pControl == m_pTipPending || pControl == m_pTipShown ) HideControlToolTip();
+		// 发送者已不存在的异步通知直接丢弃，不再带着空 pSender 广播给监听者
+		for( int i = m_aAsyncNotify.GetSize() - 1; i >= 0; i-- ) {
 			TNotifyUI* pMsg = static_cast<TNotifyUI*>(m_aAsyncNotify[i]);
-			if( pMsg->pSender == pControl ) pMsg->pSender = NULL;
-		}    
+			if( pMsg->pSender != pControl ) continue;
+			m_aAsyncNotify.Remove(i);
+			delete pMsg;
+		}
 	}
 
 	bool CPaintManagerUI::AddOptionGroup(LPCTSTR pStrGroupName, CControlUI* pControl)
@@ -3429,6 +3516,22 @@ namespace
 		if( m_pRoot != NULL ) m_pRoot->NeedUpdate();
 	}
 
+	// 在 1..0xEF 内取一个未被占用的窗口定时器编号；全部占用时返回 0
+	UINT CPaintManagerUI::AllocWinTimerID()
+	{
+		for( UINT n = 0; n < 0xF0; n++ ) {
+			m_uTimerID = (m_uTimerID + 1) % 0xF0;
+			if( m_uTimerID == 0 ) continue;
+			bool bUsed = false;
+			for( int i = 0; i < m_aTimers.GetSize() && !bUsed; i++ ) {
+				const TIMERINFO* pTimer = static_cast<TIMERINFO*>(m_aTimers[i]);
+				bUsed = !pTimer->bKilled && pTimer->hWnd == m_hWndPaint && pTimer->uWinTimer == m_uTimerID;
+			}
+			if( !bUsed ) return m_uTimerID;
+		}
+		return 0;
+	}
+
 	bool CPaintManagerUI::SetTimer(CControlUI* pControl, UINT nTimerID, UINT uElapse)
 	{
 		ASSERT(pControl!=NULL);
@@ -3439,7 +3542,10 @@ namespace
 				&& pTimer->hWnd == m_hWndPaint
 				&& pTimer->nLocalID == nTimerID ) {
 					if( pTimer->bKilled == true ) {
-						if( ::SetTimer(m_hWndPaint, pTimer->uWinTimer, uElapse, NULL) ) {
+						// 停用期间原编号可能已分给别的定时器，重新启用时另取一个
+						UINT uReuseID = AllocWinTimerID();
+						if( uReuseID != 0 && ::SetTimer(m_hWndPaint, uReuseID, uElapse, NULL) ) {
+							pTimer->uWinTimer = uReuseID;
 							pTimer->bKilled = false;
 							return true;
 						}
@@ -3449,14 +3555,15 @@ namespace
 			}
 		}
 
-		m_uTimerID = (++m_uTimerID) % 0xF0; //0xf1-0xfe???????
-		if( !::SetTimer(m_hWndPaint, m_uTimerID, uElapse, NULL) ) return FALSE;
+		const UINT uWinTimer = AllocWinTimerID();
+		if( uWinTimer == 0 ) return FALSE;
+		if( !::SetTimer(m_hWndPaint, uWinTimer, uElapse, NULL) ) return FALSE;
 		TIMERINFO* pTimer = new TIMERINFO;
 		if( pTimer == NULL ) return FALSE;
 		pTimer->hWnd = m_hWndPaint;
 		pTimer->pSender = pControl;
 		pTimer->nLocalID = nTimerID;
-		pTimer->uWinTimer = m_uTimerID;
+		pTimer->uWinTimer = uWinTimer;
 		pTimer->bKilled = false;
 		return m_aTimers.Add(pTimer);
 	}
@@ -3734,13 +3841,14 @@ namespace
 
 	void CPaintManagerUI::SendNotify(TNotifyUI& Msg, bool bAsync /*= false*/)
 	{
+		CDispatchScope scope(this);
 		Msg.ptMouse = m_ptLastMousePos;
 		// ptScreen 统一填 ptMouse 的屏幕坐标版：任意通知都可信，控件/空白菜单弹菜单用同一坐标。
 		Msg.ptScreen = m_ptLastMousePos;
 		if( m_hWndPaint != NULL && ::IsWindow(m_hWndPaint) )
 			::ClientToScreen(m_hWndPaint, &Msg.ptScreen);
 		Msg.dwTimestamp = ::GetTickCount();
-		if( m_bUsedVirtualWnd )
+		if( m_bUsedVirtualWnd && Msg.pSender != NULL )
 		{
 			Msg.sVirtualWnd = Msg.pSender->GetVirtualWnd();
 		}
@@ -3754,6 +3862,7 @@ namespace
 				if( Msg.pSender->OnNotify ) {
 					Msg.pSender->OnNotify(&Msg);
 					DUILOG(_T("[notify] after OnNotify"));
+					if( scope.IsManagerDead() ) return;
 				}
 				else {
 					DUILOG(_T("[notify] OnNotify is null, skip"));
@@ -3761,7 +3870,8 @@ namespace
 			}
 			int nNotifiers = m_aNotifiers.GetSize();
 			DUILOG(_T("[notify] broadcasting to %d notifiers"), nNotifiers);
-			for( int i = 0; i < nNotifiers; i++ ) {
+			// 回调里可能移除监听者，每轮重新取数量
+			for( int i = 0; i < m_aNotifiers.GetSize(); i++ ) {
 				INotifyUI* pN = static_cast<INotifyUI*>(m_aNotifiers[i]);
 				// 粗查指针可读性，明显非法（垂悬/错位）则跳过，避免拖垮整个消息派发
 				if( pN == NULL || ::IsBadReadPtr(pN, sizeof(void*)) ) {
@@ -3770,6 +3880,7 @@ namespace
 				}
 				DUILOG(_T("[notify] notifier[%d]=0x%p -> Notify"), i, (void*)pN);
 				pN->Notify(Msg);
+				if( scope.IsManagerDead() ) return;
 				DUILOG(_T("[notify] notifier[%d] done"), i);
 			}
 			DUILOG(_T("[notify] broadcast done"));
@@ -4256,8 +4367,8 @@ namespace
 		{
 			if(LPCTSTR key = m_ResInfo.m_CustomFonts.GetAt(i)) 
 			{
-				pFontInfo = static_cast<TFontInfo*>(m_ResInfo.m_CustomFonts.Find(key));
-				if (pFontInfo && pFontInfo->hFont == hFont) break;
+				TFontInfo* p = static_cast<TFontInfo*>(m_ResInfo.m_CustomFonts.Find(key));
+				if (p && p->hFont == hFont) { pFontInfo = p; break; }
 			}
 		}
 		if (!pFontInfo)
@@ -4266,8 +4377,8 @@ namespace
 			{
 				if(LPCTSTR key = m_SharedResInfo.m_CustomFonts.GetAt(i)) 
 				{
-					pFontInfo = static_cast<TFontInfo*>(m_SharedResInfo.m_CustomFonts.Find(key));
-					if (pFontInfo && pFontInfo->hFont == hFont) break;
+					TFontInfo* p = static_cast<TFontInfo*>(m_SharedResInfo.m_CustomFonts.Find(key));
+					if (p && p->hFont == hFont) { pFontInfo = p; break; }
 				}
 			}
 		}
@@ -4928,8 +5039,27 @@ namespace
 
 	bool CPaintManagerUI::IsControlAlive(CControlUI* pControl) const
 	{
-		if( pControl == NULL || m_pRoot == NULL ) return false;
+		if( pControl == NULL ) return false;
+		if( m_aAliveControls.Find(pControl) >= 0 ) return true;
+		if( m_pRoot == NULL ) return false;
 		return m_pRoot->FindControl(__FindControlFromPtr, static_cast<LPVOID>(pControl), UIFIND_ALL) != NULL;
+	}
+
+	void CPaintManagerUI::AddAliveControl(CControlUI* pControl)
+	{
+		if( pControl == NULL || m_aAliveControls.Find(pControl) >= 0 ) return;
+		m_aAliveControls.Add(pControl);
+	}
+
+	void CPaintManagerUI::RemoveAliveControl(CControlUI* pControl)
+	{
+		int i = m_aAliveControls.Find(pControl);
+		if( i >= 0 ) m_aAliveControls.Remove(i);
+	}
+
+	bool CPaintManagerUI::IsAliveControlRegistered(CControlUI* pControl) const
+	{
+		return pControl != NULL && m_aAliveControls.Find(pControl) >= 0;
 	}
 
 	CControlUI* CALLBACK CPaintManagerUI::__FindControlsFromClass(CControlUI* pThis, LPVOID pData)
@@ -4975,20 +5105,22 @@ namespace
 			for( int i = 0; i < m_aPreMessages.GetSize(); i++ ) 
 			{
 				CPaintManagerUI* pT = static_cast<CPaintManagerUI*>(m_aPreMessages[i]);        
-				HWND hTempParent = hWndParent;
-				while(hTempParent)
-				{
-					if(pMsg->hwnd == pT->GetPaintWindow() || hTempParent == pT->GetPaintWindow())
-					{
-						if (pT->TranslateAccelerator(pMsg))
-							return true;
+				HWND hPaint = pT->GetPaintWindow();
+				// 消息窗口本身或其任一祖先是该管理器的窗口即匹配；每个管理器只处理一次
+				bool bMatch = (pMsg->hwnd == hPaint);
+				for( HWND hTempParent = hWndParent; !bMatch && hTempParent != NULL; hTempParent = ::GetParent(hTempParent) )
+					bMatch = (hTempParent == hPaint);
+				if( !bMatch ) continue;
 
-						// 与顶层窗口一致：PreMessageFilter 处理成功则吞掉消息（否则子 Edit 收键时 PageUp 等无法翻页）
-						if( pT->PreMessageHandler(pMsg->message, pMsg->wParam, pMsg->lParam, lRes) )
-							return true;
-					}
-					hTempParent = GetParent(hTempParent);
-				}
+				if (pT->TranslateAccelerator(pMsg))
+					return true;
+				// 处理过程中窗口可能已销毁，pT 不再有效
+				if( m_aPreMessages.Find(pT) < 0 ) return true;
+
+				// 与顶层窗口一致：PreMessageFilter 处理成功则吞掉消息（否则子 Edit 收键时 PageUp 等无法翻页）
+				if( pT->PreMessageHandler(pMsg->message, pMsg->wParam, pMsg->lParam, lRes) )
+					return true;
+				if( m_aPreMessages.Find(pT) < 0 ) return true;
 			}
 		}
 		else
@@ -5000,6 +5132,7 @@ namespace
 				{
 					if (pT->TranslateAccelerator(pMsg))
 						return true;
+					if( m_aPreMessages.Find(pT) < 0 ) return true;
 
 					if( pT->PreMessageHandler(pMsg->message, pMsg->wParam, pMsg->lParam, lRes) ) 
 						return true;
@@ -5424,7 +5557,7 @@ namespace
 				UINT cFiles = DragQueryFile(hDrop, 0xFFFFFFFF, NULL, 0); 
 				if(cFiles > 0)
 				{
-					DragQueryFile(hDrop, 0, szFileName, sizeof(szFileName)); 
+					DragQueryFile(hDrop, 0, szFileName, _countof(szFileName)); 
 					HBITMAP hBitmap = (HBITMAP)LoadImage(NULL, szFileName,IMAGE_BITMAP,0,0,LR_DEFAULTSIZE|LR_LOADFROMFILE);
 					if(hBitmap)
 					{

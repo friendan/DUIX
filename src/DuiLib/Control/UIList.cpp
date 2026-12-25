@@ -274,15 +274,56 @@ namespace DuiLib {
 			}
 		}
 
-		if (m_iCurSel >= iIndex) {
-			int idx = m_aSelItems.Find((LPVOID)(INT_PTR)m_iCurSel);
-			if (idx != -1) {
-				m_aSelItems.SetAt(idx, (LPVOID)(INT_PTR)(m_iCurSel + 1));
-			}
-			m_iCurSel += 1;
-		}
+		ShiftIndicesOnInsert(iIndex);
 		UpdateEmptyVisibility();
 		return true;
+	}
+
+	void CListUI::ShiftIndicesOnInsert(int iIndex)
+	{
+		for (int i = 0; i < m_aSelItems.GetSize(); ++i) {
+			int sel = (int)(INT_PTR)m_aSelItems.GetAt(i);
+			if (sel >= iIndex) m_aSelItems.SetAt(i, (LPVOID)(INT_PTR)(sel + 1));
+		}
+		if (m_iCurSel >= iIndex) m_iCurSel += 1;
+		if (m_iFirstSel >= iIndex) m_iFirstSel += 1;
+		if (m_iExpandedItem >= iIndex) m_iExpandedItem += 1;
+	}
+
+	void CListUI::OnItemRemovedAt(int iIndex)
+	{
+		for (int i = iIndex; i < m_pList->GetCount(); ++i) {
+			CControlUI* p = m_pList->GetItemAt(i);
+			IListItemUI* pListItem = static_cast<IListItemUI*>(p->GetInterface(_T("ListItem")));
+			if (pListItem != NULL) pListItem->SetIndex(i);
+		}
+
+		for (int i = m_aSelItems.GetSize() - 1; i >= 0; --i) {
+			int sel = (int)(INT_PTR)m_aSelItems.GetAt(i);
+			if (sel == iIndex) m_aSelItems.Remove(i);
+			else if (sel > iIndex) m_aSelItems.SetAt(i, (LPVOID)(INT_PTR)(sel - 1));
+		}
+		if (m_iFirstSel == iIndex) m_iFirstSel = -1;
+		else if (m_iFirstSel > iIndex) m_iFirstSel -= 1;
+		if (m_iExpandedItem == iIndex) m_iExpandedItem = -1;
+		else if (m_iExpandedItem > iIndex) m_iExpandedItem -= 1;
+
+		if (iIndex == m_iCurSel) {
+			m_iCurSel = -1;
+			if (m_aSelItems.GetSize() > 0) {
+				// 多选时还有其它选中项：当前项改为最近选中的那一项，不动其它选中
+				m_iCurSel = (int)(INT_PTR)m_aSelItems.GetAt(m_aSelItems.GetSize() - 1);
+				if (m_pManager != NULL) m_pManager->SendNotify(this, DUI_MSGTYPE_ITEMSELECT, m_iCurSel);
+			}
+			else {
+				SelectItem(FindSelectable(iIndex, false));
+			}
+		}
+		else if (iIndex < m_iCurSel) {
+			m_iCurSel -= 1;
+		}
+
+		UpdateEmptyVisibility();
 	}
 
 	bool CListUI::Remove(CControlUI* pControl)
@@ -293,7 +334,16 @@ namespace DuiLib {
 			UpdateEmptyVisibility();
 			return bOk;
 		}
-		if (pControl->GetInterface(_T("ListHeader")) != NULL) return CVerticalLayoutUI::Remove(pControl);
+		if (pControl->GetInterface(_T("ListHeader")) != NULL) {
+			if (pControl != m_pHeader) return CVerticalLayoutUI::Remove(pControl);
+			// 其余代码默认 m_pHeader 非空：换上空表头（与构造时相同）再删旧的
+			CListHeaderUI* pOld = m_pHeader;
+			if (m_pManager != NULL) m_pManager->RemovePostPaint(pOld);
+			m_pHeader = new CListHeaderUI;
+			CVerticalLayoutUI::AddAt(m_pHeader, 0);
+			m_ListInfo.nColumns = 0;
+			return CVerticalLayoutUI::Remove(pOld);
+		}
 		// We also need to recognize header sub-items
 		if (_tcsstr(pControl->GetClass(), _T("ListHeaderItemUI")) != NULL) return m_pHeader->Remove(pControl);
 
@@ -301,73 +351,14 @@ namespace DuiLib {
 		if (iIndex == -1) return false;
 
 		if (!m_pList->RemoveAt(iIndex)) return false;
-
-		for (int i = iIndex; i < m_pList->GetCount(); ++i) {
-			CControlUI* p = m_pList->GetItemAt(i);
-			IListItemUI* pListItem = static_cast<IListItemUI*>(p->GetInterface(_T("ListItem")));
-			if (pListItem != NULL) {
-				pListItem->SetIndex(i);
-			}
-		}
-
-		if (iIndex == m_iCurSel && m_iCurSel >= 0) {
-			int iSel = m_iCurSel;
-			m_iCurSel = -1;
-
-			int idx = m_aSelItems.Find((LPVOID)(INT_PTR)iSel);
-			if(idx != -1) {
-				m_aSelItems.Remove(idx);
-			}
-
-			SelectItem(FindSelectable(iSel, false));
-		}
-		else if (iIndex < m_iCurSel) {
-			m_iCurSel -= 1; 
-			for (int i = 0; i < m_aSelItems.GetSize(); ++i)
-			{
-				int sel = (int)(INT_PTR)m_aSelItems.GetAt(i);
-				if (iIndex < sel)
-					m_aSelItems.SetAt(i, (LPVOID)(INT_PTR)(sel - 1));
-			}
-		}
-
-		UpdateEmptyVisibility();
+		OnItemRemovedAt(iIndex);
 		return true;
 	}
 
 	bool CListUI::RemoveAt(int iIndex)
 	{
 		if (!m_pList->RemoveAt(iIndex)) return false;
-
-		for (int i = iIndex; i < m_pList->GetCount(); ++i) {
-			CControlUI* p = m_pList->GetItemAt(i);
-			IListItemUI* pListItem = static_cast<IListItemUI*>(p->GetInterface(_T("ListItem")));
-			if (pListItem != NULL) pListItem->SetIndex(i);
-		}
-
-		if (iIndex == m_iCurSel && m_iCurSel >= 0) {
-			int iSel = m_iCurSel;
-			m_iCurSel = -1;
-
-			int idx = m_aSelItems.Find((LPVOID)(INT_PTR)iSel);
-			if(idx != -1) {
-				m_aSelItems.Remove(idx);
-			}
-
-			SelectItem(FindSelectable(iSel, false));
-		}
-		else if (iIndex < m_iCurSel) {
-			m_iCurSel -= 1;
-
-			for (int i = 0; i < m_aSelItems.GetSize(); ++i)
-			{
-				int sel = (int)(INT_PTR)m_aSelItems.GetAt(i);
-				if (iIndex < sel)
-					m_aSelItems.SetAt(i, (LPVOID)(INT_PTR)(sel - 1));
-			}
-		}
-
-		UpdateEmptyVisibility();
+		OnItemRemovedAt(iIndex);
 		return true;
 	}
 
@@ -1885,7 +1876,9 @@ namespace DuiLib {
 		// 可用宽先扣纵向滚动条，保证 width=% 与均分剩余同一基准
 		SIZE szAvailable = { rc.right - rc.left, rc.bottom - rc.top };
 		int nHeaderWidth = szAvailable.cx;
-		CListUI *pList = static_cast<CListUI*>(GetParent());
+		// VirtualList 给的表头矩形已扣滚动条，只有 List 需要在这里扣
+		CListUI *pList = (GetParent() == NULL) ? NULL :
+			static_cast<CListUI*>(GetParent()->GetInterface(DUI_CTR_LIST));
 		if (pList != NULL) {
 			CScrollBarUI* pVScroll = pList->GetVerticalScrollBar();
 			if (pVScroll != NULL) {
@@ -2035,11 +2028,16 @@ namespace DuiLib {
 		if( rcBw.bottom <= 0 ) return;
 		DWORD clr = GetPaintBorderColor();
 		// 优先跟 List 行线同色，视觉权重一致
-		CListUI* pList = static_cast<CListUI*>(GetParent());
+		CControlUI* pOwner = GetParent();
+		CListUI* pList = (pOwner == NULL) ? NULL : static_cast<CListUI*>(pOwner->GetInterface(DUI_CTR_LIST));
+		CVirtualListUI* pVList = (pOwner == NULL) ? NULL : static_cast<CVirtualListUI*>(pOwner->GetInterface(DUI_CTR_VIRTUALLIST));
 		if( pList != NULL ) {
 			TListInfoUI* pInfo = pList->GetListInfo();
 			if( pInfo != NULL && pInfo->dwLineColor != 0 )
 				clr = pInfo->dwLineColor;
+		}
+		else if( pVList != NULL && pVList->GetItemLineColor() != 0 ) {
+			clr = pVList->GetItemLineColor();
 		}
 		if( clr == 0 ) clr = 0xDEE2E6FF;
 		RECT rcLine = m_rcItem;
@@ -2101,8 +2099,10 @@ namespace DuiLib {
 		CControlUI* pHdr = GetParent();
 		if( pHdr == NULL || pHdr->GetParent() == NULL ) return true;
 		CListUI* pList = static_cast<CListUI*>(pHdr->GetParent()->GetInterface(DUI_CTR_LIST));
-		if( pList == NULL ) return true;
-		return pList->IsHeaderShowColumnLine();
+		if( pList != NULL ) return pList->IsHeaderShowColumnLine();
+		CVirtualListUI* pVList = static_cast<CVirtualListUI*>(pHdr->GetParent()->GetInterface(DUI_CTR_VIRTUALLIST));
+		if( pVList != NULL ) return pVList->IsHeaderShowColumnLine();
+		return true;
 	}
 
 	void CListHeaderItemUI::SetEnabled(bool bEnable)
@@ -2540,8 +2540,11 @@ namespace DuiLib {
 		DWORD clr = 0xDEE2E6FF;
 		CControlUI* pHdr = GetParent();
 		CListUI* pList = NULL;
-		if( pHdr != NULL && pHdr->GetParent() != NULL )
+		CVirtualListUI* pVList = NULL;
+		if( pHdr != NULL && pHdr->GetParent() != NULL ) {
 			pList = static_cast<CListUI*>(pHdr->GetParent()->GetInterface(DUI_CTR_LIST));
+			pVList = static_cast<CVirtualListUI*>(pHdr->GetParent()->GetInterface(DUI_CTR_VIRTUALLIST));
+		}
 		if( pList != NULL ) {
 			TListInfoUI* pInfo = pList->GetListInfo();
 			if( pInfo != NULL ) {
@@ -2549,6 +2552,11 @@ namespace DuiLib {
 				if( pInfo->dwLineColor != 0 )
 					clr = pInfo->dwLineColor;
 			}
+		}
+		else if( pVList != NULL ) {
+			bShow = pVList->IsHeaderShowColumnLine();
+			if( pVList->GetItemLineColor() != 0 )
+				clr = pVList->GetItemLineColor();
 		}
 		if( !bShow ) return;
 
@@ -3207,7 +3215,6 @@ namespace DuiLib {
 			|| _tcsicmp(pstrName, _T("tabler-outline")) == 0
 			|| _tcsicmp(pstrName, _T("tabler-filled")) == 0
 			|| _tcsicmp(pstrName, _T("remixicon")) == 0
-			|| _tcsicmp(pstrName, _T("twicon")) == 0
 			|| _tcsicmp(pstrName, _T("icon-src")) == 0
 			|| _tcsicmp(pstrName, _T("icon")) == 0;
 	}

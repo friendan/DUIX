@@ -98,7 +98,7 @@ namespace DuiLib {
 	{
 		if( !m_bControlVisibleFlag ) {
 			m_bControlVisibleFlag = true;
-			m_pCurrentControl->SetVisible( true );
+			if( m_pCurrentControl != NULL ) m_pCurrentControl->SetVisible( true );
 		}
 
 		int iStepLen = 0;
@@ -135,6 +135,12 @@ namespace DuiLib {
 	{
 		SetPos(m_rcItemOld);
 		NeedParentUpdate();
+	}
+
+	void CAnimationTabLayoutUI::OnDescendantRemoving(CControlUI* pControl)
+	{
+		CTabLayoutUI::OnDescendantRemoving(pControl);
+		if( IsSelfOrDescendant(m_pCurrentControl, pControl) ) m_pCurrentControl = NULL;
 	}
 
 	void CAnimationTabLayoutUI::SetAttribute(LPCTSTR pstrName, LPCTSTR pstrValue)

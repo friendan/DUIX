@@ -1,5 +1,8 @@
 #include "StdAfx.h"
 #include "Utils.h"
+#include <shellapi.h>
+
+#pragma comment(lib, "shell32.lib")
 
 namespace DuiLib
 {
@@ -274,7 +277,7 @@ namespace DuiLib
 	bool CStdPtrArray::Remove(int iIndex)
 	{
 		if( iIndex < 0 || iIndex >= m_nCount ) return false;
-		if( iIndex < --m_nCount ) ::CopyMemory(m_ppVoid + iIndex, m_ppVoid + iIndex + 1, (m_nCount - iIndex) * sizeof(LPVOID));
+		if( iIndex < --m_nCount ) ::MoveMemory(m_ppVoid + iIndex, m_ppVoid + iIndex + 1, (m_nCount - iIndex) * sizeof(LPVOID));
 		return true;
 	}
 
@@ -359,7 +362,7 @@ namespace DuiLib
 	bool CStdValArray::Remove(int iIndex)
 	{
 		if( iIndex < 0 || iIndex >= m_nCount ) return false;
-		if( iIndex < --m_nCount ) ::CopyMemory(m_pVoid + (iIndex * m_iElementSize), m_pVoid + ((iIndex + 1) * m_iElementSize), (m_nCount - iIndex) * m_iElementSize);
+		if( iIndex < --m_nCount ) ::MoveMemory(m_pVoid + (iIndex * m_iElementSize), m_pVoid + ((iIndex + 1) * m_iElementSize), (m_nCount - iIndex) * m_iElementSize);
 		return true;
 	}
 
@@ -424,45 +427,63 @@ namespace DuiLib
 		return (int) _tcslen(m_pstr); 
 	}
 
+	// pstr may point into this string's own buffer (s += s, TrimLeft, ...).
 	void CDuiString::Append(LPCTSTR pstr)
 	{
-		int nNewLength = GetLength() + (int) _tcslen(pstr);
-		if( nNewLength >= MAX_LOCAL_STRING_LEN ) {
-			if( m_pstr == m_szBuffer ) {
-				m_pstr = static_cast<LPTSTR>(malloc((nNewLength + 1) * sizeof(TCHAR)));
-				_tcscpy(m_pstr, m_szBuffer);
-				_tcscat(m_pstr, pstr);
+		if( pstr == NULL || pstr[0] == '\0' ) return;
+		int nOldLength = GetLength();
+		int nAddLength = (int) _tcslen(pstr);
+		int nNewLength = nOldLength + nAddLength;
+		if( m_pstr == m_szBuffer ) {
+			if( nNewLength <= MAX_LOCAL_STRING_LEN ) {
+				memmove(m_szBuffer + nOldLength, pstr, nAddLength * sizeof(TCHAR));
+				m_szBuffer[nNewLength] = '\0';
+				return;
 			}
-			else {
-				m_pstr = static_cast<LPTSTR>(realloc(m_pstr, (nNewLength + 1) * sizeof(TCHAR)));
-				_tcscat(m_pstr, pstr);
-			}
+			LPTSTR pNew = static_cast<LPTSTR>(malloc((nNewLength + 1) * sizeof(TCHAR)));
+			if( pNew == NULL ) return;
+			memcpy(pNew, m_szBuffer, nOldLength * sizeof(TCHAR));
+			memcpy(pNew + nOldLength, pstr, nAddLength * sizeof(TCHAR));
+			pNew[nNewLength] = '\0';
+			m_pstr = pNew;
 		}
 		else {
-			if( m_pstr != m_szBuffer ) {
-				free(m_pstr);
-				m_pstr = m_szBuffer;
-			}
-			_tcscat(m_szBuffer, pstr);
+			bool bSelf = (pstr >= m_pstr && pstr <= m_pstr + nOldLength);
+			size_t nOffset = bSelf ? (size_t)(pstr - m_pstr) : 0;
+			LPTSTR pNew = static_cast<LPTSTR>(realloc(m_pstr, (nNewLength + 1) * sizeof(TCHAR)));
+			if( pNew == NULL ) return;
+			m_pstr = pNew;
+			if( bSelf ) pstr = m_pstr + nOffset;
+			memmove(m_pstr + nOldLength, pstr, nAddLength * sizeof(TCHAR));
+			m_pstr[nNewLength] = '\0';
 		}
 	}
 
+	// pstr may point into this string's own buffer; never free it before copying.
 	void CDuiString::Assign(LPCTSTR pstr, int cchMax)
 	{
 		if( pstr == NULL ) pstr = _T("");
-		cchMax = (cchMax < 0 ? (int) _tcslen(pstr) : cchMax);
-		if( cchMax < MAX_LOCAL_STRING_LEN ) {
+		cchMax = (cchMax < 0 ? (int) _tcslen(pstr) : (int) _tcsnlen(pstr, cchMax));
+		if( cchMax <= MAX_LOCAL_STRING_LEN ) {
+			memmove(m_szBuffer, pstr, cchMax * sizeof(TCHAR));
+			m_szBuffer[cchMax] = '\0';
 			if( m_pstr != m_szBuffer ) {
 				free(m_pstr);
 				m_pstr = m_szBuffer;
 			}
+			return;
 		}
-		else if( cchMax > GetLength() || m_pstr == m_szBuffer ) {
-			if( m_pstr == m_szBuffer ) m_pstr = NULL;
-			m_pstr = static_cast<LPTSTR>(realloc(m_pstr, (cchMax + 1) * sizeof(TCHAR)));
+		if( m_pstr != m_szBuffer && cchMax <= GetLength() ) {
+			memmove(m_pstr, pstr, cchMax * sizeof(TCHAR));
+			m_pstr[cchMax] = '\0';
+			return;
 		}
-		_tcsncpy(m_pstr, pstr, cchMax);
-		m_pstr[cchMax] = '\0';
+		LPTSTR pNew = static_cast<LPTSTR>(malloc((cchMax + 1) * sizeof(TCHAR)));
+		if( pNew == NULL ) return;
+		memcpy(pNew, pstr, cchMax * sizeof(TCHAR));
+		pNew[cchMax] = '\0';
+		if( m_pstr != m_szBuffer ) free(m_pstr);
+		m_pstr = pNew;
 	}
 
 	bool CDuiString::IsEmpty() const 
@@ -519,10 +540,11 @@ namespace DuiLib
 		if ( lpStr )
 		{
 			ASSERT(!::IsBadStringPtrA(lpStr,-1));
-			int cchStr = (int) strlen(lpStr) + 1;
-			LPWSTR pwstr = (LPWSTR) _alloca(cchStr);
-			if( pwstr != NULL ) ::MultiByteToWideChar(::GetACP(), 0, lpStr, -1, pwstr, cchStr) ;
-			Assign(pwstr);
+			int cchStr = ::MultiByteToWideChar(::GetACP(), 0, lpStr, -1, NULL, 0);
+			LPWSTR pwstr = cchStr > 0 ? (LPWSTR) malloc(cchStr * sizeof(WCHAR)) : NULL;
+			if( pwstr != NULL && ::MultiByteToWideChar(::GetACP(), 0, lpStr, -1, pwstr, cchStr) > 0 ) Assign(pwstr);
+			else Empty();
+			free(pwstr);
 		}
 		else
 		{
@@ -536,10 +558,10 @@ namespace DuiLib
 		if ( lpStr )
 		{
 			ASSERT(!::IsBadStringPtrA(lpStr,-1));
-			int cchStr = (int) strlen(lpStr) + 1;
-			LPWSTR pwstr = (LPWSTR) _alloca(cchStr);
-			if( pwstr != NULL ) ::MultiByteToWideChar(::GetACP(), 0, lpStr, -1, pwstr, cchStr) ;
-			Append(pwstr);
+			int cchStr = ::MultiByteToWideChar(::GetACP(), 0, lpStr, -1, NULL, 0);
+			LPWSTR pwstr = cchStr > 0 ? (LPWSTR) malloc(cchStr * sizeof(WCHAR)) : NULL;
+			if( pwstr != NULL && ::MultiByteToWideChar(::GetACP(), 0, lpStr, -1, pwstr, cchStr) > 0 ) Append(pwstr);
+			free(pwstr);
 		}
 		
 		return *this;
@@ -812,7 +834,7 @@ namespace DuiLib
 		TCHAR szBuffer[64] = { 0 };
 		va_list argList;
 		va_start(argList, pstrFormat);
-		int iRet = ::_vsntprintf(szBuffer, sizeof(szBuffer), sFormat.GetData(), argList);
+		int iRet = ::_vsntprintf(szBuffer, _countof(szBuffer) - 1, sFormat.GetData(), argList);
 		va_end(argList);
 		Assign(szBuffer);
 		return iRet;
@@ -848,14 +870,22 @@ namespace DuiLib
         free(szBuffer);
         return nLen;
 #else
-        int nLen, totalLen;
-        TCHAR *szBuffer;
-        nLen = _vsntprintf(NULL, 0, pstrFormat, Args);
-        totalLen = (nLen + 1)*sizeof(TCHAR);
-        szBuffer = (TCHAR*)malloc(totalLen);
-        ZeroMemory(szBuffer, totalLen);
+        va_list ArgsCopy;
+        va_copy(ArgsCopy, Args);
+        int nLen = _vsntprintf(NULL, 0, pstrFormat, ArgsCopy);
+        va_end(ArgsCopy);
+        if (nLen < 0) {
+            Empty();
+            return nLen;
+        }
+        TCHAR *szBuffer = (TCHAR*)calloc(nLen + 1, sizeof(TCHAR));
+        if (szBuffer == NULL) {
+            Empty();
+            return -1;
+        }
         nLen = _vsntprintf(szBuffer, nLen + 1, pstrFormat, Args);
-        Assign(szBuffer);
+        if (nLen < 0) Empty();
+        else Assign(szBuffer, nLen);
         free(szBuffer);
         return nLen;
 
@@ -1747,6 +1777,30 @@ namespace DuiLib
 		bEnableX = en1;
 		bEnableY = en2;
 		return true;
+	}
+
+	HICON LoadCurrentProcessAppIcon()
+	{
+		TCHAR szPath[MAX_PATH] = { 0 };
+		if( ::GetModuleFileName(NULL, szPath, MAX_PATH) == 0 ) return NULL;
+
+		// 先按 256 取 PE 内嵌图标：比 48px 外壳缓存清晰，大尺寸控件下采样也不糊
+		HICON hIcon = NULL;
+		UINT uId = 0;
+		if( ::PrivateExtractIcons(szPath, 0, 256, 256, &hIcon, &uId, 1, LR_DEFAULTCOLOR) > 0 && hIcon != NULL )
+			return hIcon;
+
+		// 回退：没有 256 幅面的老式 exe / 只带小图标的程序
+		HICON hLarge = NULL;
+		HICON hSmall = NULL;
+		if( ::ExtractIconEx(szPath, 0, &hLarge, &hSmall, 1) > 0 ) {
+			if( hLarge != NULL ) {
+				if( hSmall != NULL ) ::DestroyIcon(hSmall);
+				return hLarge;
+			}
+			if( hSmall != NULL ) return hSmall;
+		}
+		return NULL;
 	}
 
 	std::vector<CDuiString> StrSplit(CDuiString text, CDuiString sp)

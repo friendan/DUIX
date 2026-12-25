@@ -18,6 +18,7 @@ namespace DuiLib {
 
 		void EnsureVisible(int iIndex);
 		void Scroll(int dx, int dy);
+		void DetachAndDestroy();
 
 #if(_WIN32_WINNT >= 0x0501)
 		UINT GetClassStyle() const override;
@@ -37,7 +38,7 @@ namespace DuiLib {
 		{
 			EnsureVisible(m_iOldSel);
 		}
-		else if(msg.sType == _T("click")) {
+		else if(msg.sType == _T("click") && msg.pSender != NULL && m_pOwner != NULL) {
 			// 测试代码
 			CDuiString sName = msg.pSender->GetName();
 			CControlUI* pCtrl = msg.pSender;
@@ -109,10 +110,23 @@ namespace DuiLib {
 
 	void CComboWnd::OnFinalMessage(HWND hWnd)
 	{
-		m_pOwner->m_pWindow = NULL;
-		m_pOwner->m_uButtonState &= ~ UISTATE_PUSHED;
-		m_pOwner->Invalidate();
-		delete this;
+		if( m_pOwner != NULL ) {
+			m_pOwner->m_pWindow = NULL;
+			m_pOwner->m_uButtonState &= ~ UISTATE_PUSHED;
+			m_pOwner->Invalidate();
+		}
+		DeleteSelf();
+	}
+
+	void CComboWnd::DetachAndDestroy()
+	{
+		m_pOwner = NULL;
+		// 列表项归 Combo 所有，这里只摘引用（m_pLayout 的 AutoDestroy 为 false）
+		if( m_pLayout != NULL ) m_pLayout->RemoveAll();
+		if( ::IsWindow(m_hWnd) )
+			::DestroyWindow(m_hWnd); // 同步 OnFinalMessage → DeleteSelf
+		else
+			DeleteSelf();
 	}
 
 	bool CComboWnd::IsHitItem(POINT ptMouse)
@@ -136,6 +150,10 @@ namespace DuiLib {
 
 	LRESULT CComboWnd::HandleMessage(UINT uMsg, WPARAM wParam, LPARAM lParam)
 	{
+		if( m_pOwner == NULL ) {
+			// 已与 Combo 脱离，只走默认处理直到销毁
+			return CWindowWnd::HandleMessage(uMsg, wParam, lParam);
+		}
 		if( uMsg == WM_CREATE ) {
 			m_pm.SetForceUseSharedRes(true);
 			m_pm.Init(m_hWnd);
@@ -203,6 +221,7 @@ namespace DuiLib {
 			case VK_ESCAPE:
 				m_pOwner->SelectItem(m_iOldSel, true);
 				EnsureVisible(m_iOldSel);
+				if( m_pOwner == NULL ) return 0;
 			case VK_RETURN:
 				PostMessage(WM_KILLFOCUS);
 				break;
@@ -211,7 +230,7 @@ namespace DuiLib {
 				event.Type = UIEVENT_KEYDOWN;
 				event.chKey = (TCHAR)wParam;
 				m_pOwner->DoEvent(event);
-				EnsureVisible(m_pOwner->GetCurSel());
+				if( m_pOwner != NULL ) EnsureVisible(m_pOwner->GetCurSel());
 				return 0;
 			}
 		}
@@ -224,7 +243,7 @@ namespace DuiLib {
 			event.dwTimestamp = ::GetTickCount();
 			if(m_pOwner->GetScrollSelect()) {
 				m_pOwner->DoEvent(event);
-				EnsureVisible(m_pOwner->GetCurSel());
+				if( m_pOwner != NULL ) EnsureVisible(m_pOwner->GetCurSel());
 				return 0;
 			}
 			else {
@@ -243,9 +262,12 @@ namespace DuiLib {
 
 	void CComboWnd::EnsureVisible(int iIndex)
 	{
+		if( m_pOwner == NULL || m_pLayout == NULL ) return;
 		if( m_pOwner->GetCurSel() < 0 ) return;
 		m_pLayout->FindSelectable(m_pOwner->GetCurSel(), false);
-		RECT rcItem = m_pLayout->GetItemAt(iIndex)->GetPos();
+		CControlUI* pItem = m_pLayout->GetItemAt(iIndex);
+		if( pItem == NULL ) return;
+		RECT rcItem = pItem->GetPos();
 		RECT rcList = m_pLayout->GetPos();
 		CScrollBarUI* pHorizontalScrollBar = m_pLayout->GetHorizontalScrollBar();
 		if( pHorizontalScrollBar && pHorizontalScrollBar->IsVisible() ) rcList.bottom -= pHorizontalScrollBar->GetFixedHeight();
@@ -324,6 +346,7 @@ namespace DuiLib {
 
 	CComboUI::~CComboUI()
 	{
+		DestroyDropWindow();
 		if( m_pArrowIcon != NULL ) {
 			delete m_pArrowIcon;
 			m_pArrowIcon = NULL;
@@ -484,6 +507,7 @@ namespace DuiLib {
 		int iIndex = GetItemIndex(pControl);
 		if (iIndex == -1) return false;
 
+		DestroyDropWindow();
 		if (!CContainerUI::RemoveAt(iIndex)) return false;
 
 		for(int i = iIndex; i < GetCount(); ++i) {
@@ -505,6 +529,8 @@ namespace DuiLib {
 
 	bool CComboUI::RemoveAt(int iIndex)
 	{
+		if (GetItemAt(iIndex) == NULL) return false;
+		DestroyDropWindow();
 		if (!CContainerUI::RemoveAt(iIndex)) return false;
 
 		for(int i = iIndex; i < GetCount(); ++i) {
@@ -524,6 +550,7 @@ namespace DuiLib {
 
 	void CComboUI::RemoveAll()
 	{
+		DestroyDropWindow();
 		m_iCurSel = -1;
 		CContainerUI::RemoveAll();
 	}
@@ -699,6 +726,19 @@ namespace DuiLib {
 		if( m_pManager != NULL ) m_pManager->SendNotify(this, DUI_MSGTYPE_DROPDOWN);
 		Invalidate();
 		return true;
+	}
+
+	void CComboUI::DestroyDropWindow()
+	{
+		if( m_pWindow == NULL ) return;
+		CComboWnd* pWnd = m_pWindow;
+		m_pWindow = NULL;
+		m_uButtonState &= ~UISTATE_PUSHED;
+		// 列表项此刻挂在下拉窗的 PM 上，先还回来，否则它们析构时会访问已销毁的 PM
+		SetManager(m_pManager, m_pParent, false);
+		RECT rcNull = { 0 };
+		for( int i = 0; i < m_items.GetSize(); i++ ) static_cast<CControlUI*>(m_items[i])->SetPos(rcNull, false);
+		pWnd->DetachAndDestroy();
 	}
 
 	void CComboUI::SyncOpenDropShell()
@@ -1465,16 +1505,22 @@ namespace DuiLib {
 		m_pCompareFunc = pfnCompare;
 		m_compareData = dwData;
 
+		CControlUI* pSel = GetItemAt(m_iCurSel);
 		qsort_s(m_items.GetData(), m_items.GetSize(), sizeof(CControlUI*), CComboUI::ItemComareFunc, this);
-		IListItemUI* pItem = NULL;
+		ReindexAfterSort(pSel);
+		return TRUE;
+	}
+
+	void CComboUI::ReindexAfterSort(CControlUI* pSel)
+	{
+		// 选中项跟着控件走：只改下标，不重发 ITEMSELECT
+		m_iCurSel = -1;
 		for (int i = 0; i < m_items.GetSize(); ++i)
 		{
-			pItem = (IListItemUI*)(static_cast<CControlUI*>(m_items[i])->GetInterface(TEXT("ListItem")));
-			if (pItem)
-			{
-				pItem->SetIndex(i);
-				pItem->Select(false);
-			}
+			CControlUI* pControl = static_cast<CControlUI*>(m_items[i]);
+			IListItemUI* pItem = (IListItemUI*)(pControl->GetInterface(TEXT("ListItem")));
+			if (pItem) pItem->SetIndex(i);
+			if (pControl == pSel) m_iCurSel = i;
 		}
 
 		if (m_pManager)
@@ -1482,8 +1528,6 @@ namespace DuiLib {
 			SetPos(GetPos());
 			Invalidate();
 		}
-
-		return TRUE;
 	}
 
 	static int __cdecl ComareFunc(void* pvlocale, const void* item1, const void* item2)
@@ -1504,25 +1548,9 @@ namespace DuiLib {
 
 	void CComboUI::SortItems()
 	{
+		CControlUI* pSel = GetItemAt(m_iCurSel);
 		qsort_s(m_items.GetData(), m_items.GetSize(), sizeof(CControlUI*), ComareFunc, this);
-		IListItemUI* pItem = NULL;
-		for (int i = 0; i < m_items.GetSize(); ++i)
-		{
-			pItem = (IListItemUI*)(static_cast<CControlUI*>(m_items[i])->GetInterface(TEXT("ListItem")));
-			if (pItem)
-			{
-				pItem->SetIndex(i);
-				pItem->Select(false);
-			}
-		}
-
-		if (m_pManager)
-		{
-			SetPos(GetPos());
-			Invalidate();
-		}
-
-		return ;
+		ReindexAfterSort(pSel);
 	}
 
 	int __cdecl CComboUI::ItemComareFunc(void* pvlocale, const void* item1, const void* item2)

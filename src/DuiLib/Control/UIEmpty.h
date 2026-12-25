@@ -13,8 +13,8 @@ namespace DuiLib
 		CEmptyUI();
 		~CEmptyUI();
 
-		LPCTSTR GetClass() const;
-		LPVOID GetInterface(LPCTSTR pstrName);
+		LPCTSTR GetClass() const override;
+		LPVOID GetInterface(LPCTSTR pstrName) override;
 
 		void SetDescription(LPCTSTR pstr);
 		LPCTSTR GetDescription() const;
@@ -26,11 +26,14 @@ namespace DuiLib
 		bool IsShowImage() const;
 		void SetDescriptionColor(DWORD dwColor);
 
-		void SetAttribute(LPCTSTR pstrName, LPCTSTR pstrValue);
-		void DoInit();
-		bool DoPaint(IRenderContext& ctx, const RECT& rcPaint, CControlUI* pStopControl);
+		void SetAttribute(LPCTSTR pstrName, LPCTSTR pstrValue) override;
+		void DoInit() override;
+		bool DoPaint(IRenderContext& ctx, const RECT& rcPaint, CControlUI* pStopControl) override;
+		/// 供 List / VirtualList 在显示空态前强制建好图标与描述子项
+		void EnsureReady() { EnsureBuilt(); }
 
 	protected:
+		void OnDescendantRemoving(CControlUI* pControl) override;
 		int ScaleValue(int v) const;
 		void EnsureBuilt();
 		void SyncDescriptionColorFromTheme();

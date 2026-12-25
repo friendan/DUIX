@@ -831,12 +831,15 @@ namespace DuiLib
 
 	void CTabBarUI::RemoveTab(CTabButtonUI* pTab)
 	{
-		if( pTab == NULL || pTab->IsLocked() ) return;
+		// 先查表再解引用：批量删除时 pTab 可能已被回调删掉
 		int tabIdx = GetTabIndex(pTab);
-		if( tabIdx < 0 ) return;
+		if( tabIdx < 0 || pTab->IsLocked() ) return;
 
 		if( !QueryAllowNotify(DUI_MSGTYPE_TABCLOSING, (WPARAM)tabIdx, 0) )
 			return;
+		// TABCLOSING 处理函数里可能增删、移动页签
+		tabIdx = GetTabIndex(pTab);
+		if( tabIdx < 0 || pTab->IsLocked() ) return;
 
 		int iOldActive = m_iActive;
 		bool bClosingActive = (tabIdx == m_iActive);
@@ -885,40 +888,40 @@ namespace DuiLib
 		RemoveUnlockedTabs();
 	}
 
+	void CTabBarUI::RemoveTabRange(int iFirst, int iLast, int iKeepIndex)
+	{
+		// 先按指针收集再逐个删：每次 RemoveTab 都会发通知，回调可能改动 m_tabs
+		std::vector<CTabButtonUI*> victims;
+		for( int i = iLast; i >= iFirst; --i ) {
+			if( i == iKeepIndex ) continue;
+			if( m_tabs[i] != NULL && !m_tabs[i]->IsLocked() )
+				victims.push_back(m_tabs[i]);
+		}
+		for( size_t i = 0; i < victims.size(); ++i )
+			RemoveTab(victims[i]);
+	}
+
 	void CTabBarUI::RemoveUnlockedTabs()
 	{
-		for( int i = GetTabCount() - 1; i >= 0; --i ) {
-			if( m_tabs[i] != NULL && !m_tabs[i]->IsLocked() )
-				RemoveTab(i);
-		}
+		RemoveTabRange(0, GetTabCount() - 1, -1);
 	}
 
 	void CTabBarUI::RemoveOtherTabs(int iKeepIndex)
 	{
 		if( iKeepIndex < 0 || iKeepIndex >= GetTabCount() ) return;
-		for( int i = GetTabCount() - 1; i >= 0; --i ) {
-			if( i == iKeepIndex ) continue;
-			if( m_tabs[i] != NULL && !m_tabs[i]->IsLocked() )
-				RemoveTab(i);
-		}
+		RemoveTabRange(0, GetTabCount() - 1, iKeepIndex);
 	}
 
 	void CTabBarUI::RemoveTabsToLeft(int iIndex)
 	{
 		if( iIndex < 0 || iIndex >= GetTabCount() ) return;
-		for( int i = iIndex - 1; i >= 0; --i ) {
-			if( m_tabs[i] != NULL && !m_tabs[i]->IsLocked() )
-				RemoveTab(i);
-		}
+		RemoveTabRange(0, iIndex - 1, -1);
 	}
 
 	void CTabBarUI::RemoveTabsToRight(int iIndex)
 	{
 		if( iIndex < 0 || iIndex >= GetTabCount() ) return;
-		for( int i = GetTabCount() - 1; i > iIndex; --i ) {
-			if( m_tabs[i] != NULL && !m_tabs[i]->IsLocked() )
-				RemoveTab(i);
-		}
+		RemoveTabRange(iIndex + 1, GetTabCount() - 1, -1);
 	}
 
 	void CTabBarUI::SetContextMenuXml(LPCTSTR pstrXml)

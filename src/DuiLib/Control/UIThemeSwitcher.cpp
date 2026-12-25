@@ -735,6 +735,11 @@ CThemeSwitcherUI::CThemeSwitcherUI()
 	SetCursor(DUI_HAND);
 }
 
+CThemeSwitcherUI::~CThemeSwitcherUI()
+{
+	CThemePickerWnd::DetachOwner(this);
+}
+
 LPCTSTR CThemeSwitcherUI::GetClass() const
 {
 	return _T("ThemeSwitcherUI");
@@ -1080,11 +1085,17 @@ void CThemePickerWnd::Open(HWND hOwner, CThemeSwitcherUI* pSwitcher, LPCTSTR pst
 		pWnd->ShowWindow(true, true);
 }
 
+void CThemePickerWnd::DetachOwner(CThemeSwitcherUI* pOwner)
+{
+	if( s_pActive != NULL && s_pActive->m_pOwner == pOwner )
+		s_pActive->m_pOwner = NULL;
+}
+
 void CThemePickerWnd::OnFinalMessage(HWND hWnd)
 {
 	if( s_pActive == this ) s_pActive = NULL;
 	WindowImplBase::OnFinalMessage(hWnd);
-	delete this;
+	DeleteSelf();
 }
 
 CDuiString CThemePickerWnd::GetSkinFile()

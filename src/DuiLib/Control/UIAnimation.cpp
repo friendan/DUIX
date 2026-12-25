@@ -167,34 +167,32 @@ namespace DuiLib {
 		CAnimationData* pData = GetAnimationDataByID(nAnimationID);
 		if( NULL == pData ) return;
 
-		int nCurFrame = pData->m_nCurFrame;
-		if(nCurFrame == 0)
-		{
-			OnAnimationStart(nAnimationID, pData->m_bFirstLoop);
-			pData->m_bFirstLoop = FALSE;
+		// 回调里可能 Stop/Start 动画（删掉 pData），也可能发通知让业务删掉控件本身：
+		// 先推进帧并在结束时移除动画数据，再依次回调；回调之后不再访问 pData / 成员。
+		const int nCurFrame = pData->m_nCurFrame;
+		const int nTotalFrame = pData->m_nTotalFrame;
+		const BOOL bFirstLoop = pData->m_bFirstLoop;
+		const bool bStart = (nCurFrame == 0);
+		const bool bStop = (nCurFrame >= nTotalFrame);
+		if( bStart ) pData->m_bFirstLoop = FALSE;
+		if( bStop && !pData->m_bLoop ) {
+			StopAnimationTimer(pData);
+			m_pImp->m_arAnimations.erase(std::remove(m_pImp->m_arAnimations.begin(), m_pImp->m_arAnimations.end(), pData), m_pImp->m_arAnimations.end());
+			delete pData;
+			pData = NULL;
+		}
+		else {
+			pData->m_nCurFrame = bStop ? 1 : nCurFrame + 1;
 		}
 
-		OnAnimationStep(pData->m_nTotalFrame, nCurFrame, nAnimationID);
-
-		if(nCurFrame >= pData->m_nTotalFrame)
-		{
+		if( bStart ) {
+			OnAnimationStart(nAnimationID, bFirstLoop);
+			if( pData != NULL && GetAnimationDataByID(nAnimationID) != pData ) return;
+		}
+		OnAnimationStep(nTotalFrame, nCurFrame, nAnimationID);
+		if( bStop ) {
+			if( pData != NULL && GetAnimationDataByID(nAnimationID) != pData ) return;
 			OnAnimationStop(nAnimationID);
-			if(pData->m_bLoop)
-			{
-				pData->m_nCurFrame = 0;
-			}
-			else
-			{
-				StopAnimationTimer(pData);
-				m_pImp->m_arAnimations.erase(std::remove(m_pImp->m_arAnimations.begin(), m_pImp->m_arAnimations.end(), pData), m_pImp->m_arAnimations.end());
-				delete pData;
-				pData = NULL;
-			}
-		}
-
-		if( NULL != pData )
-		{
-			++(pData->m_nCurFrame);
 		}
 	}
 

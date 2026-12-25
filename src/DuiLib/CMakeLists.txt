@@ -73,7 +73,6 @@ if(MSVC OR "${CMAKE_CXX_COMPILER_ID}" STREQUAL "Clang")
         ${CMAKE_CURRENT_SOURCE_DIR}/Icons/TablerOutlineIconsData.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/Icons/TablerFilledIconsData.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/Icons/RemixIconIconsData.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/Icons/TwemojiIconsData.cpp
         PROPERTIES COMPILE_FLAGS "/bigobj"
     )
 endif()

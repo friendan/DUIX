@@ -14,7 +14,7 @@
 | 文档 | 说明 |
 |------|------|
 | [CustomControl.md](CustomControl.md) | 自定义控件：工厂 / 窗口回调 / 插件 / 并入库 |
-| [WinImplBase.md](WinImplBase.md) | `WindowImplBase` / 消息映射宏 / `override`（独立工程可复制进自有 AGENTS） |
+| [WinImplBase.md](WinImplBase.md) | `WindowImplBase` / 消息映射 / `override`；**布局刷新**：勿 `SetPos(GetPos())`、`NeedUpdate` / `OnSize`（独立工程可复制进自有 AGENTS） |
 
 	## 工具
 
@@ -39,6 +39,7 @@
 | 控件 | 文档 | 源码 |
 |------|------|------|
 | Label | [Label.md](Label.md) | `src/DuiLib/Control/UILabel.*` |
+| HyperLink | [HyperLink.md](HyperLink.md) | `src/DuiLib/Control/UIHyperLink.*`（点击调系统默认程序打开 `href`） |
 | Button | [Button.md](Button.md) | `src/DuiLib/Control/UIButton.*` |
 | ShapeButton / ShapeBox | [Shape.md](Shape.md) | `UIShapeButton.*` / `UIShape.*` |
 | Option / CheckBox | [Option.md](Option.md) | `src/DuiLib/Control/UIOption.*` |

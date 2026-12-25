@@ -5,7 +5,6 @@
 #include "UILucideIcons.h"
 #include "UIRemixIconIcons.h"
 #include "UITablerIcons.h"
-#include "UITwemojiIcons.h"
 
 namespace DuiLib
 {
@@ -47,11 +46,6 @@ namespace DuiLib
 		if( _tcsicmp(lib, _T("tabler-filled")) == 0 ) {
 			fCount = TablerFilledIcons::GetIconCount; fName = TablerFilledIcons::GetNameByIndex; fData = TablerFilledIcons::GetDataByIndex;
 			fIndex = TablerFilledIcons::GetIndexByName; fGet = TablerFilledIcons::GetIcon;
-			return true;
-		}
-		if( _tcsicmp(lib, _T("twicon")) == 0 ) {
-			fCount = TwemojiIcons::GetIconCount; fName = TwemojiIcons::GetNameByIndex; fData = TwemojiIcons::GetDataByIndex;
-			fIndex = TwemojiIcons::GetIndexByName; fGet = TwemojiIcons::GetIcon;
 			return true;
 		}
 		return false;

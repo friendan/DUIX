@@ -343,6 +343,7 @@ protected:                                                                \
 #define  DUI_CTR_LOOKUPEDIT                      (_T("LookupEdit"))
 #define  DUI_CTR_LOOKUPCOLUMN                    (_T("LookupColumn"))
 #define  DUI_CTR_LABEL                           (_T("Label"))
+#define  DUI_CTR_HYPERLINK                       (_T("HyperLink"))
 #define  DUI_CTR_ROLLTEXT                        (_T("RollText"))
 #define  DUI_CTR_MARQUEE                         (_T("Marquee"))
 #define  DUI_CTR_FLASH							 (_T("Flash"))

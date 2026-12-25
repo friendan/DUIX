@@ -87,7 +87,7 @@ namespace DuiLib
 		void SyncOwnerShowState();
 
 		CTrayIcon m_trayIcon;
-		CMenuWnd* m_pDefaultTrayMenu;
+
 		bool m_bTrayAutoCreated;
 
 	public:

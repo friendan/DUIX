@@ -48,6 +48,10 @@ IWebBrowser2* pIe = p->GetWebBrowser2(); // 非 ie 引擎时为 NULL
 | `auto-navi` | `true` 时创建后自动导航到 `home-page` |
 | `user-data-folder` | WebView2 用户数据目录（可选） |
 
+### IE 引擎安全策略
+
+`engine="ie"` 时，宿主的 `ProcessUrlAction` 对所有 URL 一律放行：脚本、ActiveX、下载等都不受 IE 安全区域限制。这是需求如此，**IE 引擎只能用来加载可信页面**（本地资源、自家站点）。需要打开第三方 / 用户输入的网址时，请用 WebView2；或自行改为白名单放行，其余返回 `INET_E_DEFAULT_ACTION`（见 `docs/KnownIssues.md` P01）。
+
 ### WebView2 双宿主
 
 | `host` | 做法 | 适用 |

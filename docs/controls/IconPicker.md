@@ -47,7 +47,7 @@ void OnIconPicked(TNotifyUI& msg) {
 
 | 区域 | 说明 |
 |------|------|
-| 左列 | 图标库列表（`libs` 白名单过滤；空=全部 7 个内置库） |
+| 左列 | 图标库列表（`libs` 白名单过滤；空=全部 6 个内置库） |
 | 搜索框 | 实时按图标名子串过滤当前库 |
 | 尺寸 | **预设/自定义两态切换**：默认显示 宽/高 两个下拉（预设 16/24/32/48/64/96/128，仅列[`size-min`,`size-max`]内的）；点「自定义宽高」→ 同一位置换成 宽/高 两个输入框可输入任意值；切回则显示「预设宽高」 |
 | 尺寸校验 | 界于自定义 `size-min`~`size-max`（默认 8~256）；非法/过大自动钳制并回退 |
@@ -91,7 +91,7 @@ void OnIconPicked(TNotifyUI& msg) {
 | `SetShowColorSettings(bool)` / `IsShowColorSettings()` | 选择窗是否显示“颜色自定义”区（默认 true）；false 时隐藏，固定颜色 |
 | `OpenPicker()` | 打开选择窗（已开则前置） |
 
-库白名单为空时显示全部 7 个内置库：`bsicon` / `iconpark` / `lucide` / `remixicon` / `tabler-outline` / `tabler-filled` / `twicon`。
+库白名单为空时显示全部 6 个内置库：`bsicon` / `iconpark` / `lucide` / `remixicon` / `tabler-outline` / `tabler-filled`。
 
 ### 通知
 
@@ -122,7 +122,7 @@ void OnIconPicked(TNotifyUI& msg) {
 | 例子 | 皮肤写法 | 左列行为 |
 |------|------|------|
 | 例 1（白名单） | `<IconPicker libs="lucide,tabler-outline" …>` | 只列出 `lucide` + `tabler-outline` 两个库 |
-| 例 2（全部+自定义范围+默认分类） | `<IconPicker … default-lib="lucide" size-min="24" size-max="96">`（不写 `libs`） | 列出全部 7 个内置库；打开默认选中 `lucide`（不设 `default-lib` 则选中第一个 `bsicon`）；尺寸范围钳到 24~96 |
+| 例 2（全部+自定义范围+默认分类） | `<IconPicker … default-lib="lucide" size-min="24" size-max="96">`（不写 `libs`） | 列出全部 6 个内置库；打开默认选中 `lucide`（不设 `default-lib` 则选中第一个 `bsicon`）；尺寸范围钳到 24~96 |
 | 例 3（固定宽高/颜色） | `<IconPicker … icon-size="20" icon-tint-color="#FF8000" show-size="false" show-color="false">` | 隐藏“大小设置”和“颜色自定义”两区，只让用户选图标（宽高与颜色已固定） |
 
 三个 picker 各自在其窗口右下方状态行显示选中的 `{库名, 图标名}`，便于对照 `libs` 白名单 / `show-*` 隐藏的效果。

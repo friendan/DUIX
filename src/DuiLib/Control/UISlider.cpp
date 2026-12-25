@@ -57,14 +57,17 @@ namespace DuiLib
 		if (GetManager() != NULL) {
 			GetManager()->GetDPIObj()->Scale(&m_szThumb);
 		}
+		// max <= min 时滑块停在起点
+		const int nRange = m_nMax > m_nMin ? m_nMax - m_nMin : 1;
+		const int nPos = m_nMax > m_nMin ? m_nValue - m_nMin : 0;
 		if( m_bHorizontal ) {
-			int left = m_rcItem.left + (m_rcItem.right - m_rcItem.left - m_szThumb.cx) * (m_nValue - m_nMin) / (m_nMax - m_nMin);
+			int left = m_rcItem.left + (m_rcItem.right - m_rcItem.left - m_szThumb.cx) * nPos / nRange;
 			int top = (m_rcItem.bottom + m_rcItem.top - m_szThumb.cy) / 2;
 			rcThumb = CDuiRect(left, top, left + m_szThumb.cx, top + m_szThumb.cy); 
 		}
 		else {
 			int left = (m_rcItem.right + m_rcItem.left - m_szThumb.cx) / 2;
-			int top = m_rcItem.bottom - m_szThumb.cy - (m_rcItem.bottom - m_rcItem.top - m_szThumb.cy) * (m_nValue - m_nMin) / (m_nMax - m_nMin);
+			int top = m_rcItem.bottom - m_szThumb.cy - (m_rcItem.bottom - m_rcItem.top - m_szThumb.cy) * nPos / nRange;
 			rcThumb = CDuiRect(left, top, left + m_szThumb.cx, top + m_szThumb.cy); 
 		}
 		if(m_pManager != NULL) {

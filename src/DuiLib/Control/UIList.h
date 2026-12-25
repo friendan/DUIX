@@ -251,6 +251,8 @@ namespace DuiLib {
 
 	protected:
 		bool AttachEmptyControl(CControlUI* pControl);
+		void ShiftIndicesOnInsert(int iIndex);
+		void OnItemRemovedAt(int iIndex);
 		int GetMinSelItemIndex();
 		int GetMaxSelItemIndex();
 

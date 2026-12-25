@@ -1,11 +1,11 @@
 #include "StdAfx.h"
 #include "UISvgBox.h"
+#include "UIButton.h"   // CButtonUI::CreateBitmapFromHIcon（src="exe" 转预乘位图）
 #include "UIBootstrapIcons.h"
 #include "UILucideIcons.h"
 #include "UIIconParkIcons.h"
 #include "UITablerIcons.h"
 #include "UIRemixIconIcons.h"
-#include "UITwemojiIcons.h"
 	#include <lunasvg.h>
 	#include <string>
 	#include <vector>
@@ -294,6 +294,8 @@
 		, m_nCacheW(0)
 		, m_nCacheH(0)
 		, m_dwCacheColor(0)
+		, m_bSrcExe(false)
+		, m_nExeTier(0)
 	{
 	}
 
@@ -372,7 +374,7 @@
 			return svgUtf8.find(s) != std::string::npos;
 		};
 
-		// Twemoji 等多色图标：保留原色，不单色着色
+		// 多色图标（硬编码 fill="#xxx"）：保留原色，不单色着色
 		if( (has("fill=\"#") || has("fill='#")) && !has("currentColor") )
 			return TintSkip;
 
@@ -402,6 +404,7 @@
 		m_nCacheW = 0;
 		m_nCacheH = 0;
 		m_dwCacheColor = 0;
+		m_nExeTier = 0;
 	}
 
 	void CSvgBoxUI::LoadFromFile(LPCTSTR pstrPath)
@@ -410,6 +413,19 @@
 		m_sSvgData.Empty();
 		m_sSvgUtf8.clear();
 		m_vBitmapData.clear();
+		m_bSrcExe = false;
+		ClearCache();
+		Invalidate();
+	}
+
+	void CSvgBoxUI::LoadFromExeIcon()
+	{
+		// 路径记 "exe" 让 GetSrc 能反映来源；真正取图标在 EnsureCache 里按控件尺寸栅格化
+		m_sSvgPath = _T("exe");
+		m_sSvgData.Empty();
+		m_sSvgUtf8.clear();
+		m_vBitmapData.clear();
+		m_bSrcExe = true;
 		ClearCache();
 		Invalidate();
 	}
@@ -421,6 +437,7 @@
 		m_sSvgPath.Empty();
 		m_sSvgData.Empty();
 		m_sSvgUtf8.clear();
+		m_bSrcExe = false;
 		ClearCache();
 		Invalidate();
 	}
@@ -446,6 +463,7 @@
 		m_sSvgPath.Empty();
 		m_sSvgUtf8.clear();
 		m_vBitmapData.clear();
+		m_bSrcExe = false;
 		ClearCache();
 		Invalidate();
 	}
@@ -456,6 +474,7 @@
 		m_sSvgPath.Empty();
 		m_sSvgData.Empty();
 		m_vBitmapData.clear();
+		m_bSrcExe = false;
 		ClearCache();
 		Invalidate();
 	}
@@ -637,7 +656,11 @@
 	void CSvgBoxUI::SetAttribute(LPCTSTR pstrName, LPCTSTR pstrValue)
 	{
 		if( _tcsicmp(pstrName, _T("src")) == 0 ) {
-			LoadFromFile(pstrValue);
+			// src="exe" 是特殊值：显示当前进程 EXE 图标，不当文件名去资源目录找
+			if( pstrValue != NULL && _tcsicmp(pstrValue, _T("exe")) == 0 )
+				LoadFromExeIcon();
+			else
+				LoadFromFile(pstrValue);
 		}
 		else if( _tcsicmp(pstrName, _T("data")) == 0 ) {
 			LoadFromData(pstrValue);
@@ -659,9 +682,6 @@
 		}
 		else if( _tcsicmp(pstrName, _T("remixicon")) == 0 ) {
 			LoadFromUtf8Data(RemixIconIcons::GetIcon(pstrValue));
-		}
-		else if( _tcsicmp(pstrName, _T("twicon")) == 0 ) {
-			LoadFromUtf8Data(TwemojiIcons::GetIcon(pstrValue));
 		}
 		else if( _tcsicmp(pstrName, _T("color")) == 0
 			|| _tcsicmp(pstrName, _T("color-hover")) == 0
@@ -951,11 +971,39 @@
 	bool CSvgBoxUI::EnsureCache(int w, int h, DWORD dwColor)
 	{
 		if( w <= 0 || h <= 0 ) return false;
+
+		// src="exe"：当前进程图标。按档位栅格化 —— 窗口拖拽时 w/h 连续变化不会每帧
+		// 重新 PrivateExtractIcons + 栅格化，同档直接复用上一张。
+		// 图标本身不着色，故 dwColor 不进缓存键（悬停/按下变色不触发重建）。
+		if( m_bSrcExe ) {
+			int side = (w > h) ? w : h;
+			if( side < 1 ) side = 32;
+			static const int kTiers[] = { 16, 24, 32, 48, 64, 96, 128, 256 };
+			const int nTiers = (int)(sizeof(kTiers) / sizeof(kTiers[0]));
+			int tier = kTiers[nTiers - 1];
+			for( int i = 0; i < nTiers; ++i ) {
+				if( side <= kTiers[i] ) { tier = kTiers[i]; break; }
+			}
+			if( m_hCacheBitmap != NULL && m_nExeTier == tier ) return true;
+
+			ClearCache();
+			HICON hIcon = LoadCurrentProcessAppIcon();
+			if( hIcon == NULL ) return false;
+			m_hCacheBitmap = CButtonUI::CreateBitmapFromHIcon(hIcon, tier, tier);
+			::DestroyIcon(hIcon);
+			if( m_hCacheBitmap == NULL ) return false;
+			m_nExeTier = tier;
+			m_nCacheW = tier;            // 位图实际边长，供 PaintStatusImage 取 rcBmpPart
+			m_nCacheH = tier;
+			m_dwCacheColor = dwColor;    // 图标不参与着色，仅记录
+			return true;
+		}
+
 		if( m_hCacheBitmap != NULL && m_nCacheW == w && m_nCacheH == h && m_dwCacheColor == dwColor )
 			return true;
 
 		ClearCache();
-		if( m_sSvgPath.IsEmpty() && m_sSvgData.IsEmpty() && m_sSvgUtf8.empty() ) return false;
+		if( m_sSvgPath.IsEmpty() && m_sSvgData.IsEmpty() && m_sSvgUtf8.empty() && m_vBitmapData.empty() ) return false;
 
 		// 位图源（favicon .ico/.png/.jpg/.bmp/.gif/.webp）：文件路径 via m_sSvgPath，或内存/资源 via m_vBitmapData。
 		// 按图片解码并等比缩放，不做 SVG 着色；走与 SVG 相同的 m_hCacheBitmap 预乘 HBITMAP，供原样绘制。
@@ -964,9 +1012,20 @@
 			if( !m_vBitmapData.empty() )
 				m_hCacheBitmap = CreatePremultHBitmapFromMemory(m_vBitmapData.data(), m_vBitmapData.size(), w, h);
 			else {
-				CDuiString sRes = ResolveFilePath(m_sSvgPath.GetData());
-				if( sRes.IsEmpty() ) return false;
-				m_hCacheBitmap = CreatePremultHBitmapFromFile(sRes.GetData(), w, h);
+				// 与 SVG 分支同源：磁盘 skin 目录优先，找不到再回退嵌入 ZIP；
+				// 拿到字节后统一走内存解码（stbi → WIC 回退），避免位图只认磁盘。
+				BYTE* pBytes = NULL;
+				DWORD nBytes = 0;
+				if( CPaintManagerUI::LoadResourceData(m_sSvgPath.GetData(), &pBytes, &nBytes)
+					&& pBytes != NULL && nBytes > 0 )
+					m_hCacheBitmap = CreatePremultHBitmapFromMemory(pBytes, (size_t)nBytes, w, h);
+				delete[] pBytes;
+				// 绝对路径 / 非标准路径：退回直读磁盘（stbi 直读，失败再 WIC）
+				if( m_hCacheBitmap == NULL ) {
+					CDuiString sRes = ResolveFilePath(m_sSvgPath.GetData());
+					if( sRes.IsEmpty() ) return false;
+					m_hCacheBitmap = CreatePremultHBitmapFromFile(sRes.GetData(), w, h);
+				}
 			}
 			if( m_hCacheBitmap == NULL ) return false;
 			m_nCacheW = w;

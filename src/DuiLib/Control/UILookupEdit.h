@@ -39,6 +39,7 @@ namespace DuiLib {
 		friend class CLookupWnd;
 	public:
 		CLookupEditUI();
+		~CLookupEditUI();
 
 		LPCTSTR GetClass() const override;
 		LPVOID GetInterface(LPCTSTR pstrName) override;

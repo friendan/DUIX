@@ -23,6 +23,9 @@
 		/// 从文件加载内容（透明分流）：扩展名为 `.ico/.png/.jpg/.jpeg/.bmp/.gif/.webp` 时按本地位图显示；
 		/// 否则（`.svg` 等）按 SVG 显示。相对路径基于资源路径；也可传绝对路径。
 		void LoadFromFile(LPCTSTR pstrPath);
+		/// 显示当前进程 EXE 的内嵌图标（`src="exe"` 用），免去在 skin 里放一份 ico。
+		/// 图标不着色；按控件尺寸分档栅格化后缓存（16/24/32/48/64/96/128/256）。
+		void LoadFromExeIcon();
 		/// 从二进制内存加载**位图**（.ico/.png/.jpg/.jpeg/.bmp/.gif/.webp 字节），不做 SVG 着色。
 		/// 数据会被拷贝一份，可安全释放调用方缓冲。
 		void LoadFromMemory(const BYTE* pData, size_t nLen);
@@ -99,6 +102,8 @@
 		int m_nCacheH;
 		DWORD m_dwCacheColor;
 		std::vector<BYTE> m_vBitmapData;   // 位图内存/资源字节（非空则按位图显示）
+		bool m_bSrcExe;                    // src="exe"：显示当前进程图标
+		int m_nExeTier;                    // 已栅格化的图标档位边长（同一档复用，避免重复取图标）
 	};
 }
 

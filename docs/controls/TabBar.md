@@ -76,7 +76,7 @@
 | `locked` | `true`：锁定（隐藏关闭、不可关；钉到左侧钉住区） |
 | `active` | 初始选中（一般由 TabBar 管理） |
 | `url` / `dir` | 业务自定义数据 |
-| `bsicon` / `iconpark` / `lucide` / `tabler-outline` / `tabler-filled` / `remixicon` / `twicon` | 左侧 SVG 图标库（SvgBox） |
+| `bsicon` / `iconpark` / `lucide` / `tabler-outline` / `tabler-filled` / `remixicon` | 左侧 SVG 图标库（SvgBox） |
 | `icon` / `icon-src` | 图标文件路径：BMP/PNG/JPG/JPEG（光栅）或 `.svg`；运行时亦可用 `SetTabIcon`（含内存图 / HBITMAP） |
 | `icon-size` | 图标尺寸 |
 | `icon-tint` / `icon-color` | **SVG**：未设则跟文字色 / `tab-icon-color*`。**光栅**：默认原图；`#色` 强制着色；`auto`/`true` 跟随文字色（及 `tab-icon-color*`）；`none`/`false`/`original` 强制原图 |

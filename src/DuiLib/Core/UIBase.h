@@ -62,7 +62,7 @@ namespace DuiLib {
 	{
 	public:
 		CWindowWnd();
-		virtual ~CWindowWnd() {}
+		virtual ~CWindowWnd();
 
 		HWND GetHWND() const;
 		operator HWND() const;
@@ -105,6 +105,11 @@ namespace DuiLib {
 		virtual LRESULT HandleMessage(UINT uMsg, WPARAM wParam, LPARAM lParam);
 		virtual void OnFinalMessage(HWND hWnd);
 
+		/// 自删除窗口在 OnFinalMessage 里用它代替 delete this：
+		/// 若本窗口仍有消息处理函数在栈上（如回调里又开了模态循环），推迟到最外层返回后再删。
+		/// 调用后不要再访问成员。
+		void DeleteSelf();
+
 		static LRESULT CALLBACK __WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 		static LRESULT CALLBACK __ControlProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam);
 
@@ -114,6 +119,16 @@ namespace DuiLib {
 		bool m_bSubclassed;
 		bool m_bUnicode;
 		bool m_bFakeModal;
+
+	private:
+		LRESULT DispatchWindowMessage(UINT uMsg, WPARAM wParam, LPARAM lParam);
+
+		CDispatchGuard* m_pDispatchTop;
+		bool m_bDeletePending;
+		// SetIcon 加载的图标（非共享，须 DestroyIcon）；替换或窗口销毁时释放
+		HICON m_hIconBig;
+		HICON m_hIconSmall;
+		void DestroyOwnedIcons();
 	};
 
 } // namespace DuiLib

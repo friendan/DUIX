@@ -78,6 +78,7 @@ class UILIB_API CEventSource
 {
     typedef bool (*FnType)(void*);
 public:
+    CEventSource();
     ~CEventSource();
     operator bool();
     void operator+= (const CDelegateBase& d); // add const for gcc
@@ -88,7 +89,16 @@ public:
 	void Clear();
 
 protected:
+    void Discard(int iIndex);
+    void Compact();
+
+protected:
+    // 分发期间（m_nDispatchDepth > 0）注销的委托只置空槽位并暂存到 m_aGarbage，
+    // 最外层分发结束后再释放；m_pDestroyed 指向分发栈上的标志，宿主在回调里析构时置位
     CStdPtrArray m_aDelegates;
+    CStdPtrArray m_aGarbage;
+    int m_nDispatchDepth;
+    bool* m_pDestroyed;
 };
 
 } // namespace DuiLib

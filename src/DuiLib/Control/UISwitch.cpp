@@ -308,7 +308,7 @@ namespace DuiLib
 			sz.cx = _tcstol(pstrValue, &pstr, 10);
 			sz.cy = sz.cx / 2;
 			if( pstr && (*pstr == _T(',') || *pstr == _T('x') || *pstr == _T('X')) )
-				sz.cy = _tcstol(pstr + 1, &pstr, 10);
+				sz.cy = _tcstol(DuiSkipSep(pstr), &pstr, 10);
 			if( sz.cx < 16 ) sz.cx = 16;
 			if( sz.cy < 10 ) sz.cy = 10;
 			SetTrackSize(sz);

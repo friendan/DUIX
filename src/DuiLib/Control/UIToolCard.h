@@ -157,6 +157,7 @@ namespace DuiLib
 		void OnHeaderHoverChanged(bool bHot);
 
 	protected:
+		void OnDescendantRemoving(CControlUI* pControl) override;
 		void EnsureBuilt();
 		void SyncHeaderChrome();
 		void SyncBodyVisibility();

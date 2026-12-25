@@ -516,8 +516,28 @@ namespace DuiLib {
 		if( !bComp && bSyncPixels && pThis->m_pBoundSurface != NULL )
 			bCopied = pThis->m_pBoundSurface->CopyBackendToPixels();
 
-		pThis->m_pRT->EndDraw();
+		HRESULT hrEnd = pThis->m_pRT->EndDraw();
 		pThis->m_bInDraw = false;
+
+		if( hrEnd == D2DERR_RECREATE_TARGET ) {
+			// 显卡驱动重置等：RT 作废，丢弃后下一帧重建（否则之后每帧 EndDraw 都失败，窗口一直空白）
+			if( pThis->m_pBoundSurface != NULL ) {
+				// 有后端 RT 的表面只会是 D2D 表面（GDI 表面 GetBackendTarget 为 NULL）
+				static_cast<CD2dRenderSurface*>(pThis->m_pBoundSurface)->OnBackendLost();
+			}
+			else if( pThis->m_pDCRT != NULL ) {
+				CD2dRenderDevice* pDev = GetD2dRenderDevice();
+				if( pDev != NULL ) pDev->InvalidateBitmapCacheForRT(pThis->m_pDCRT);
+				pThis->m_pDCRT->Release();
+				pThis->m_pDCRT = NULL;
+				CPaintManagerUI* pManager = pThis->GetManager();
+				if( pManager != NULL && pManager->GetPaintWindow() != NULL )
+					::InvalidateRect(pManager->GetPaintWindow(), NULL, FALSE);
+			}
+			pThis->m_pRT = NULL;
+			pThis->m_pBoundSurface = NULL;
+			bSyncPixels = false;
+		}
 
 		if( bSyncPixels && pThis->m_pBoundSurface != NULL ) {
 			if( bComp )
@@ -1111,6 +1131,38 @@ namespace DuiLib {
 			? D2D1_DRAW_TEXT_OPTIONS_NONE
 			: D2D1_DRAW_TEXT_OPTIONS_CLIP;
 		ApplyPixelAlignedText();
+
+		// 下划线 / 删除线：IDWriteTextFormat 没有这两个属性，只有 IDWriteTextLayout
+		// 才提供 SetUnderline / SetStrikethrough。此前这里直接走 m_pRT->DrawText，
+		// 于是 text-decoration-underline 在 D2D 后端完全不生效（GDI 后端靠
+		// CreateFont 的 lfUnderline/lfStrikeOut 天然支持，两边表现不一致）。
+		// 这里检测到字体带装饰时改走 Layout 路径；无装饰时仍用更轻的 DrawText。
+		CPaintManagerUI* pManager = GetManager();
+		TFontInfo* pFontInfo = (pManager != NULL) ? pManager->GetFontInfo(iFont) : NULL;
+		if( pFontInfo != NULL && (pFontInfo->bUnderline || pFontInfo->bStrikeout) ) {
+			// 布局盒必须与 rc 一致，不能用 16384：CreateUiTextLayout 底层是
+			// CreateGdiCompatibleTextLayout，它的 maxWidth/maxHeight 是**盒子尺寸**，
+			// 不是「允许的最大尺寸」。而 pFormat 上已经设了 TEXT_ALIGNMENT_CENTER /
+			// PARAGRAPH_ALIGNMENT_CENTER（由 DT_CENTER / DT_VCENTER 映射），
+			// 盒子若给 16384，文字会被居中到距 origin 约 8192px 处 —— 直接画到
+			// 控件可视区之外，表现为「文字看不见但点击热区还在」。
+			FLOAT maxW = (FLOAT)((rc.right - rc.left > 1) ? (rc.right - rc.left) : 1);
+			FLOAT maxH = (FLOAT)((rc.bottom - rc.top > 1) ? (rc.bottom - rc.top) : 1);
+			IDWriteTextLayout* pLayout = NULL;
+			if( SUCCEEDED(CreateUiTextLayout(pstrText, len, pFormat, maxW, maxH, &pLayout)) && pLayout != NULL ) {
+				DWRITE_TEXT_RANGE tr = { 0, len };
+				if( pFontInfo->bUnderline ) pLayout->SetUnderline(TRUE, tr);
+				if( pFontInfo->bStrikeout ) pLayout->SetStrikethrough(TRUE, tr);
+				// 对齐方式已设在 pFormat 上（TextAlignment / ParagraphAlignment），
+				// DrawTextLayout 的 origin 取 rc 左上角即可与 DrawText 结果一致。
+				D2D1_POINT_2F origin = { (FLOAT)rc.left, (FLOAT)rc.top };
+				m_pRT->DrawTextLayout(origin, pLayout, pBrush, opts);
+				pLayout->Release();
+				pFormat->Release();
+				return;
+			}
+		}
+
 		m_pRT->DrawText(
 			pstrText, len, pFormat, ToRectF(rc), pBrush,
 			opts, DWRITE_MEASURING_MODE_GDI_CLASSIC);
@@ -1276,6 +1328,8 @@ namespace DuiLib {
 
 			CDuiString sTag(pTag, (int)(pEnd - pTag));
 			sTag.MakeLower();
+			// 标签名按小写比较；链接地址、字体名、图片名等参数从原文取（与 sTag 等长、下标一致）
+			const CDuiString sTagArgs(pTag, (int)(pEnd - pTag));
 			bool ok = true;
 
 			if( sTag == _T("b") ) bold = true;
@@ -1312,7 +1366,7 @@ namespace DuiLib {
 			else if( sTag.GetLength() >= 1 && sTag.GetAt(0) == _T('a') && (sTag.GetLength() == 1 || sTag.GetAt(1) == _T(' ') || sTag.GetAt(1) == _T('=')) ) {
 				inLink = true;
 				curHref.Empty();
-				LPCTSTR pa = sTag.GetData() + 1;
+				LPCTSTR pa = sTagArgs.GetData() + 1;
 				while( *pa == _T(' ') ) pa++;
 				if( *pa != _T('\0') ) curHref = pa;
 			}
@@ -1321,7 +1375,7 @@ namespace DuiLib {
 				curHref.Empty();
 			}
 			else if( sTag.GetLength() >= 1 && sTag.GetAt(0) == _T('f') ) {
-				LPCTSTR pf = sTag.GetData() + 1;
+				LPCTSTR pf = sTagArgs.GetData() + 1;
 				while( *pf == _T(' ') ) pf++;
 				if( _istdigit(*pf) || (*pf == _T('-') && _istdigit(*(pf + 1))) ) {
 					curFontId = (int)_tcstol(pf, NULL, 10);
@@ -1346,12 +1400,8 @@ namespace DuiLib {
 					bool bUnderline = sAttr.Find(_T("underline")) >= 0;
 					bool bItalic = sAttr.Find(_T("italic")) >= 0;
 					bool bStrike = sAttr.Find(_T("strikeout")) >= 0;
-					HFONT hFont = pManager->GetFont(sFontName.GetData(), iFontSize, bBold, bUnderline, bItalic, bStrike);
-					if( hFont == NULL ) {
-						static int s_htmlFontId = MAX_FONT_ID;
-						hFont = pManager->AddFont(s_htmlFontId--, sFontName.GetData(), iFontSize, bBold, bUnderline, bItalic, bStrike);
-					}
-					TFontInfo* pFi = pManager->GetFontInfo(hFont);
+					int iHtmlFont = pManager->EnsureFont(sFontName.GetData(), iFontSize, bBold, bUnderline, bItalic, bStrike);
+					TFontInfo* pFi = iHtmlFont >= 0 ? pManager->GetFontInfo(iHtmlFont) : NULL;
 					if( pFi == NULL ) {
 						ok = false;
 					}
@@ -1411,7 +1461,7 @@ namespace DuiLib {
 				if( dy > 0 ) lineHeight = (FLOAT)dy;
 			}
 			else if( sTag.GetLength() > 1 && sTag.GetAt(0) == _T('i') && (sTag.GetAt(1) == _T(' ') || sTag.GetAt(1) == _T('\t')) ) {
-				LPCTSTR pi = sTag.GetData() + 1;
+				LPCTSTR pi = sTagArgs.GetData() + 1;
 				while( *pi == _T(' ') ) pi++;
 				CDuiString sName;
 				while( *pi && *pi != _T(' ') ) sName += *pi++;
@@ -1979,6 +2029,7 @@ namespace DuiLib {
 		, m_bPendingClear(false)
 		, m_bPostProcessOnGdi(false)
 		, m_bDirtyValid(false)
+		, m_nCompGpuGen(0)
 	{
 		::SetRectEmpty(&m_rcDirty);
 	}
@@ -2147,6 +2198,8 @@ namespace DuiLib {
 
 	void CD2dRenderSurface::ApplyLayeredMask(IRenderSurface* pMask, const RECT& rcPaint, const RECT& rcClient)
 	{
+		// 遮罩按内容尺寸逐像素读取，尺寸不一致会越界
+		if( pMask == NULL || pMask->GetWidth() != GetWidth() || pMask->GetHeight() != GetHeight() ) return;
 		// Comp 帧内容在 DXGI：先把脏区拉回 GDI 再做遮罩
 		if( m_bCompDirectDraw )
 			CopyBackendToPixels();
@@ -2521,6 +2574,8 @@ namespace DuiLib {
 		{
 			DUI_EXIT_SCOPE(L"DComp Release CompCtx");
 			if( m_pCompCtx != NULL ) {
+				// 缓存按 RT 指针索引：不清掉的话新上下文复用同一地址时会拿到旧设备的位图
+				if( m_pDevice != NULL ) m_pDevice->InvalidateBitmapCacheForRT(m_pCompCtx);
 				m_pCompCtx->Release();
 				m_pCompCtx = NULL;
 			}
@@ -2616,28 +2671,45 @@ namespace DuiLib {
 
 	bool CD2dRenderSurface::CopyCompToGdi(const RECT& rcDirty)
 	{
-		if( m_pCompTargetBmp == NULL || m_pFactory == NULL || !m_gdiFallback.IsValid() ) return false;
+		if( m_pCompTargetBmp == NULL || m_pCompCtx == NULL || !m_gdiFallback.IsValid() ) return false;
+		BYTE* pBits = GetBits();
+		if( pBits == NULL ) return false;
+		const int width = GetWidth();
+		const int height = GetHeight();
+		const int dw = rcDirty.right - rcDirty.left;
+		const int dh = rcDirty.bottom - rcDirty.top;
+		if( dw <= 0 || dh <= 0 ) return true;
+		if( rcDirty.left < 0 || rcDirty.top < 0 || rcDirty.right > width || rcDirty.bottom > height ) return false;
 
-		D2D1_RENDER_TARGET_PROPERTIES props = GdiCompatRtProps();
-		ID2D1DCRenderTarget* pDC = NULL;
-		HRESULT hr = m_pFactory->CreateDCRenderTarget(&props, &pDC);
-		if( FAILED(hr) || pDC == NULL ) return false;
+		// DXGI 目标位图属于 GPU 设备，不能画进软件 DC RT（资源域不同，EndDraw 必败）。
+		// 在同一设备上复制到 CPU 可读位图，再 Map 出来写进 bottom-up DIB。
+		D2D1_BITMAP_PROPERTIES1 props = D2D1::BitmapProperties1(
+			D2D1_BITMAP_OPTIONS_CPU_READ | D2D1_BITMAP_OPTIONS_CANNOT_DRAW,
+			m_pCompTargetBmp->GetPixelFormat());
+		ID2D1Bitmap1* pRead = NULL;
+		HRESULT hr = m_pCompCtx->CreateBitmap(D2D1::SizeU((UINT32)dw, (UINT32)dh), NULL, 0, &props, &pRead);
+		if( FAILED(hr) || pRead == NULL ) return false;
 
-		RECT rcBind = { 0, 0, GetWidth(), GetHeight() };
-		hr = pDC->BindDC(reinterpret_cast<HDC>(GetNativeTarget()), &rcBind);
+		D2D1_POINT_2U ptDst = D2D1::Point2U(0, 0);
+		D2D1_RECT_U rcSrc = D2D1::RectU((UINT32)rcDirty.left, (UINT32)rcDirty.top, (UINT32)rcDirty.right, (UINT32)rcDirty.bottom);
+		hr = pRead->CopyFromBitmap(&ptDst, m_pCompTargetBmp, &rcSrc);
+		D2D1_MAPPED_RECT mapped = { 0 };
+		if( SUCCEEDED(hr) )
+			hr = pRead->Map(D2D1_MAP_OPTIONS_READ, &mapped);
 		if( FAILED(hr) ) {
-			pDC->Release();
+			pRead->Release();
 			return false;
 		}
 
-		D2D1_RECT_F rcF = D2D1::RectF((FLOAT)rcDirty.left, (FLOAT)rcDirty.top, (FLOAT)rcDirty.right, (FLOAT)rcDirty.bottom);
-		pDC->BeginDraw();
-		pDC->PushAxisAlignedClip(rcF, D2D1_ANTIALIAS_MODE_ALIASED);
-		pDC->DrawBitmap(m_pCompTargetBmp, rcF, 1.0f, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, &rcF);
-		pDC->PopAxisAlignedClip();
-		hr = pDC->EndDraw();
-		pDC->Release();
-		return SUCCEEDED(hr);
+		::GdiFlush();
+		const size_t cbRow = (size_t)dw * 4;
+		for( int y = 0; y < dh; ++y ) {
+			int dstY = height - 1 - (rcDirty.top + y);
+			memcpy(pBits + ((size_t)dstY * width + rcDirty.left) * 4, mapped.bits + (size_t)y * mapped.pitch, cbRow);
+		}
+		pRead->Unmap();
+		pRead->Release();
+		return true;
 	}
 
 	bool CD2dRenderSurface::CopyGdiToComp(const RECT& rcDirty)
@@ -2692,6 +2764,10 @@ namespace DuiLib {
 			m_bCompDisabled = true;
 			return false;
 		}
+
+		// 设备因丢失被重建过：旧交换链/上下文属于已移除的设备，整链丢弃
+		if( m_pSwapChain != NULL && m_nCompGpuGen != m_pDevice->GetGpuGeneration() )
+			DestroyComposition();
 
 		if( m_pSwapChain != NULL && m_hCompWnd == hWnd &&
 			m_nCompWidth == width && m_nCompHeight == height &&
@@ -2787,6 +2863,7 @@ namespace DuiLib {
 		m_hCompWnd = hWnd;
 		m_nCompWidth = width;
 		m_nCompHeight = height;
+		m_nCompGpuGen = m_pDevice->GetGpuGeneration();
 		ApplyCompositionWindowStyle(hWnd);
 		return true;
 	}
@@ -2805,6 +2882,13 @@ namespace DuiLib {
 
 		HRESULT hr = S_OK;
 		bool bZeroCopy = m_bCompDirectDraw && m_bCompFrameActive && m_pCompTargetBmp != NULL;
+		// 设备丢失时丢弃本帧并安排重绘（返回 true：不再回退 ULW 把旧像素贴出去）；其它失败回退 ULW
+		auto fail = [this](HRESULT hrFail) -> bool {
+			UnbindCompositionTarget();
+			if( !IsDeviceLostResult(hrFail) ) return false;
+			OnBackendLost();
+			return true;
+		};
 
 		if( bZeroCopy ) {
 			// 遮罩等后处理改过 GDI：把脏区回传 DXGI
@@ -2815,10 +2899,7 @@ namespace DuiLib {
 				CopyGdiToComp(rcDirty);
 				hr = m_pCompCtx->EndDraw();
 				m_bPostProcessOnGdi = false;
-				if( FAILED(hr) ) {
-					UnbindCompositionTarget();
-					return false;
-				}
+				if( FAILED(hr) ) return fail(hr);
 			}
 			// 非 255 透明度：拉回 GDI 走 ULW 混合（零拷贝路径不做整屏重调制）
 			if( params.nOpacity < 255 ) {
@@ -2843,23 +2924,22 @@ namespace DuiLib {
 			else {
 				hr = m_pSwapChain->Present(1, 0);
 			}
-			if( FAILED(hr) ) {
-				UnbindCompositionTarget();
-				return false;
-			}
+			if( FAILED(hr) ) return fail(hr);
 			hr = pDComp->Commit();
-			UnbindCompositionTarget();
 			m_bPostProcessOnGdi = false;
-			return SUCCEEDED(hr);
+			if( FAILED(hr) ) return fail(hr);
+			UnbindCompositionTarget();
+			return true;
 		}
 
-		// 回退：从 BitmapRT blit 到 DXGI（未走零拷贝直绘时）
-		if( m_pBitmapRT == NULL ) return false;
+		// 回退（未走零拷贝直绘）：EndFrame 已把帧同步到 GDI 像素，从像素在 DComp 上下文里建位图。
+		// 不能直接画 BitmapRT 的位图：它属于另一个 RT，跨资源域 EndDraw 必败。
+		BYTE* pBits = GetBits();
+		if( pBits == NULL ) return false;
 		if( !BindCompositionTarget() ) return false;
 
 		ID2D1Bitmap* pSrcBmp = NULL;
-		hr = m_pBitmapRT->GetBitmap(&pSrcBmp);
-		if( FAILED(hr) || pSrcBmp == NULL ) {
+		if( !CreateTopDownBitmap(m_pCompCtx, width, height, pBits, &pSrcBmp) || pSrcBmp == NULL ) {
 			UnbindCompositionTarget();
 			return false;
 		}
@@ -2871,20 +2951,36 @@ namespace DuiLib {
 		m_pCompCtx->DrawBitmap(pSrcBmp, rcFull, opacity, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, rcFull);
 		hr = m_pCompCtx->EndDraw();
 		pSrcBmp->Release();
-		if( FAILED(hr) ) {
-			UnbindCompositionTarget();
-			return false;
-		}
+		if( FAILED(hr) ) return fail(hr);
 
 		hr = m_pSwapChain->Present(1, 0);
-		if( FAILED(hr) ) {
-			UnbindCompositionTarget();
-			return false;
-		}
+		if( FAILED(hr) ) return fail(hr);
 		hr = pDComp->Commit();
-		UnbindCompositionTarget();
 		m_bPostProcessOnGdi = false;
-		return SUCCEEDED(hr);
+		if( FAILED(hr) ) return fail(hr);
+		UnbindCompositionTarget();
+		return true;
+	}
+
+	bool CD2dRenderSurface::IsDeviceLostResult(HRESULT hr)
+	{
+		return hr == D2DERR_RECREATE_TARGET
+			|| hr == DXGI_ERROR_DEVICE_REMOVED
+			|| hr == DXGI_ERROR_DEVICE_RESET
+			|| hr == DXGI_ERROR_DEVICE_HUNG
+			|| hr == DXGI_ERROR_DRIVER_INTERNAL_ERROR;
+	}
+
+	void CD2dRenderSurface::OnBackendLost()
+	{
+		HWND hWnd = (m_hCompWnd != NULL) ? m_hCompWnd : m_hWndTarget;
+		DestroyComposition();
+		DestroyHwndRT();
+		DestroyBitmapRT();
+		m_bCompDirectDraw = false;
+		if( m_pDevice != NULL ) m_pDevice->OnGpuDeviceLost();
+		// 本帧内容已丢，整窗重绘一次；下一帧 Ensure* 会按当前设备重建
+		if( hWnd != NULL && ::IsWindow(hWnd) ) ::InvalidateRect(hWnd, NULL, FALSE);
 	}
 
 	bool CD2dRenderSurface::PresentLayeredGdi(const RenderPresentParams& params)
@@ -2976,6 +3072,7 @@ namespace DuiLib {
 		, m_bReady(false)
 		, m_bGpuReady(false)
 		, m_bGpuFailed(false)
+		, m_nGpuGeneration(0)
 	{
 	}
 
@@ -3129,7 +3226,17 @@ namespace DuiLib {
 		}
 
 		m_bGpuReady = true;
+		++m_nGpuGeneration;
 		return true;
+	}
+
+	void CD2dRenderDevice::OnGpuDeviceLost()
+	{
+		// 多个窗口会先后报告同一次丢失：只有当前设备确实已移除才重建，避免把刚重建好的设备再拆掉
+		if( !m_bGpuReady || m_pD3DDevice == NULL ) return;
+		if( m_pD3DDevice->GetDeviceRemovedReason() == S_OK ) return;
+		ShutdownGpu();
+		m_bGpuFailed = false;
 	}
 
 	IRenderContext* CD2dRenderDevice::CreateContext(void* nativeTarget, CPaintManagerUI* pManager)

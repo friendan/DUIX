@@ -45,6 +45,7 @@ namespace DuiLib
 	protected:
 		enum { TIMER_ID = 0xC401 };
 
+		void OnDescendantRemoving(CControlUI* pControl) override;
 		void EnsureControlBar();
 		void ShowItem(int index);
 		void UpdatePageLabel();
@@ -101,6 +102,7 @@ namespace DuiLib
 		void ApplyThemeCaption(DWORD dwBarBg, DWORD dwTitleColor, DWORD dwTextColor);
 
 	protected:
+		void OnDescendantRemoving(CControlUI* pControl) override;
 		void EnsureCaptionBar();
 		void ApplyCaptionAlign(LPCTSTR pstrAlign);
 		void ApplyCaptionKind(LPCTSTR pstrKind);

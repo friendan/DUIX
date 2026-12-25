@@ -52,7 +52,7 @@ namespace DuiLib
 			SIZE szItem = { 0 };
 			LPTSTR pstr = NULL;
 			szItem.cx = _tcstol(pstrValue, &pstr, 10);  ASSERT(pstr);    
-			szItem.cy = _tcstol(pstr + 1, &pstr, 10);   ASSERT(pstr);     
+			szItem.cy = _tcstol(DuiSkipSep(pstr), &pstr, 10);   ASSERT(pstr);     
 			SetItemSize(szItem);
 		}
 		else if( _tcsicmp(pstrName, _T("columns")) == 0 ) SetColumns(_ttoi(pstrValue));

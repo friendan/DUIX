@@ -934,6 +934,7 @@ void CLoadingUI::StopQueueTimer()
 		::DeleteTimerQueueTimer(NULL, m_hQueueTimer, INVALID_HANDLE_VALUE);
 		m_hQueueTimer = NULL;
 	}
+	if( m_pManager != NULL ) m_pManager->RemoveAliveControl(this);
 }
 
 void CLoadingUI::StartQueueTimer()
@@ -945,6 +946,8 @@ void CLoadingUI::StartQueueTimer()
 		reinterpret_cast<PVOID>(this),
 		(DWORD)m_nTime, (DWORD)m_nTime, WT_EXECUTEDEFAULT) ) {
 		m_hQueueTimer = hTimer;
+		// 作为 Button/TabButton 内嵌子件时不在控件树里，须登记才能通过 IsControlAlive
+		m_pManager->AddAliveControl(this);
 	}
 }
 
@@ -1044,6 +1047,7 @@ void CLoadingUI::SetAttribute(LPCTSTR pstrName, LPCTSTR pstrValue)
 	else if( _tcsicmp(pstrName, _T("spoke")) == 0 ) {
 		m_NumberOfSpoke = _ttoi(pstrValue);
 		if( m_NumberOfSpoke < 3 ) m_NumberOfSpoke = 3;
+		if( m_NumberOfSpoke > 360 ) m_NumberOfSpoke = 360;
 		if( m_pManager ) EnsureSpokeData();
 		DestroySpinBmps();
 	}
@@ -1054,10 +1058,12 @@ void CLoadingUI::SetAttribute(LPCTSTR pstrName, LPCTSTR pstrValue)
 	}
 	else if( _tcsicmp(pstrName, _T("outer-radius")) == 0 ) {
 		m_OuterCircleRadius = _ttoi(pstrValue);
+		if( m_OuterCircleRadius < 0 ) m_OuterCircleRadius = 0;
 		DestroySpinBmps();
 	}
 	else if( _tcsicmp(pstrName, _T("inner-radius")) == 0 ) {
 		m_InnerCircleRadius = _ttoi(pstrValue);
+		if( m_InnerCircleRadius < 0 ) m_InnerCircleRadius = 0;
 		DestroySpinBmps();
 	}
 	else if( _tcsicmp(pstrName, _T("color")) == 0 ) {
@@ -1174,8 +1180,15 @@ CDuiString CLoadingUI::BuildWaitBodyText() const
 	const int sec = GetWaitElapsedSec();
 	if( sec < m_nWaitTextThresholdSec )
 		return m_sWaitPendingText;
+	// 格式串来自 XML 属性，不能交给 Format：只认 %d（秒数）和 %%，其余原样输出
+	TCHAR szSec[16];
+	_sntprintf_s(szSec, _countof(szSec), _TRUNCATE, _T("%d"), sec);
 	CDuiString s;
-	s.Format(m_sWaitElapsedFormat.GetData(), sec);
+	for( LPCTSTR p = m_sWaitElapsedFormat.GetData(); *p != _T('\0'); ++p ) {
+		if( *p == _T('%') && p[1] == _T('d') ) { s += szSec; ++p; }
+		else if( *p == _T('%') && p[1] == _T('%') ) { s += _T('%'); ++p; }
+		else s += *p;
+	}
 	return s;
 }
 
@@ -1249,7 +1262,13 @@ void CLoadingUI::Stop()
 
 void CLoadingUI::SetManager(CPaintManagerUI* pManager, CControlUI* pParent, bool bInit)
 {
+	if( m_pManager != NULL && m_pManager != pManager ) {
+		StopQueueTimer();
+		m_pManager->RemoveAliveControl(this);
+	}
 	CControlUI::SetManager(pManager, pParent, bInit);
+	if( !m_bStop && m_hQueueTimer == NULL && pManager != NULL && IsVisible() )
+		StartQueueTimer();
 	if( bInit && IsVisible() )
 		Start();
 }

@@ -160,14 +160,32 @@ namespace DuiLib {
 		m_bCaptured(false),
 		m_xml(_T("")),
 		m_pOwner(NULL),
-		m_pLayout()
+		m_pLayout(),
+		m_bAutoDelete(false),
+		m_bFinalized(false),
+		m_nChildMenus(0),
+		m_pParentMenu(NULL)
 	{
 		m_dwAlignment = eMenuAlignment_Left | eMenuAlignment_Top;
 	}
 
 	CMenuWnd::~CMenuWnd()
 	{
-		
+		// 窗口尚未销毁就被外部 delete：从全局广播列表摘除，避免留下悬空接收者
+		if( !m_bFinalized ) RemoveObserver();
+		if( m_pParentMenu != NULL ) {
+			CMenuWnd* pParent = m_pParentMenu;
+			m_pParentMenu = NULL;
+			pParent->m_nChildMenus--;
+			pParent->TryDeleteSelf();
+		}
+	}
+
+	void CMenuWnd::TryDeleteSelf()
+	{
+		if( !m_bFinalized || m_nChildMenus > 0 ) return;
+		// 子菜单内部创建内部删除；一级菜单仅 CreateMenu 创建的自删
+		if( m_pOwner != NULL || m_bAutoDelete ) DeleteSelf();
 	}
 
 	void CMenuWnd::Close(UINT nRet)
@@ -210,6 +228,14 @@ namespace DuiLib {
 	{
 		CMenuWnd* pMenu = new CMenuWnd;
 		pMenu->Init(pOwner, xml, point, pMainPaintManager, pMenuCheckInfo, dwAlignment);
+		if( pOwner == NULL ) {
+			if( pMenu->GetHWND() == NULL ) {
+				// 创建失败时 OnFinalMessage 已走过，但尚未标记自删
+				delete pMenu;
+				return NULL;
+			}
+			pMenu->m_bAutoDelete = true;
+		}
 		return pMenu;
 	}
 
@@ -218,14 +244,16 @@ namespace DuiLib {
 		CStdStringPtrMap* mCheckInfos = CMenuWnd::GetGlobalContextMenuObserver().GetMenuCheckInfo();
 		if (mCheckInfos != NULL)
 		{
+			// Find 不做命中前移：按下标遍历期间调整链表顺序会漏删或重复删
 			for(int i = 0; i < mCheckInfos->GetSize(); i++) {
-				MenuItemInfo* pItemInfo = (MenuItemInfo*)mCheckInfos->Find(mCheckInfos->GetAt(i));
+				MenuItemInfo* pItemInfo = (MenuItemInfo*)mCheckInfos->Find(mCheckInfos->GetAt(i), false);
 				if(pItemInfo != NULL) {
 					delete pItemInfo;
 					pItemInfo = NULL;
 				}
 			}
-			mCheckInfos->Resize(0);
+			// 保留桶数：Resize(0) 后 Insert 全部失败，SetMenuItemInfo 每次 new 的对象都会泄漏
+			mCheckInfos->RemoveAll();
 		}
 	}
 	
@@ -239,9 +267,12 @@ namespace DuiLib {
 			MenuItemInfo* pItemInfo = (MenuItemInfo*)mCheckInfos->Find(pstrName);
 			if(pItemInfo == NULL) {
 				pItemInfo = new MenuItemInfo;
-				lstrcpy(pItemInfo->szName, pstrName);
+				lstrcpyn(pItemInfo->szName, pstrName, _countof(pItemInfo->szName));
 				pItemInfo->bChecked = bChecked;
-				mCheckInfos->Insert(pstrName, pItemInfo);
+				if( !mCheckInfos->Insert(pstrName, pItemInfo) ) {
+					delete pItemInfo;
+					return NULL;
+				}
 			}
 			else {
 				pItemInfo->bChecked = bChecked;
@@ -270,6 +301,16 @@ namespace DuiLib {
 			CMenuWnd::GetGlobalContextMenuObserver().SetManger(pMainPaintManager);
 			if (pMenuCheckInfo != NULL)
 				CMenuWnd::GetGlobalContextMenuObserver().SetMenuCheckInfo(pMenuCheckInfo);
+		}
+
+		else if( pOwner->GetManager() != NULL && pOwner->GetManager()->GetRoot() != NULL ) {
+			CMenuUI* pParentUI = static_cast<CMenuUI*>(pOwner->GetManager()->GetRoot()->GetInterface(_T("Menu")));
+			CMenuWnd* pParent = (pParentUI != NULL) ? pParentUI->m_pWindow : NULL;
+			// 只对会自删的上级计数；调用方自管的一级菜单生命周期不受影响
+			if( pParent != NULL && (pParent->m_bAutoDelete || pParent->m_pOwner != NULL) ) {
+				m_pParentMenu = pParent;
+				pParent->m_nChildMenus++;
+			}
 		}
 
 		CMenuWnd::GetGlobalContextMenuObserver().AddReceiver(this);
@@ -319,6 +360,7 @@ namespace DuiLib {
 	void CMenuWnd::OnFinalMessage(HWND hWnd)
 	{
 		RemoveObserver();
+		m_bFinalized = true;
 		if( m_pOwner != NULL ) {
 			for( int i = 0; i < m_pOwner->GetCount(); i++ ) {
 				if( static_cast<CMenuElementUI*>(m_pOwner->GetItemAt(i)->GetInterface(_T("MenuElement"))) != NULL ) {
@@ -330,10 +372,8 @@ namespace DuiLib {
 			m_pOwner->m_pWindow = NULL;
 			m_pOwner->m_uButtonState &= ~ UISTATE_PUSHED;
 			m_pOwner->Invalidate();
-
-			// 内部创建的内部删除
-			delete this;
 		}
+		TryDeleteSelf();
 	}
 
 	LRESULT CMenuWnd::OnCreate(UINT uMsg, WPARAM wParam, LPARAM lParam, BOOL& bHandled)
@@ -731,7 +771,7 @@ namespace DuiLib {
 		m_rcLinePadding.top = m_rcLinePadding.bottom = 0;
 		m_rcLinePadding.left = DEFAULT_LINE_LEFT_INSET;
 		m_rcLinePadding.right = DEFAULT_LINE_RIGHT_INSET;
-		// 可点菜单项默认手型；分隔线 SetLineType 会禁用，不出手型；皮肤可用 cursor 覆盖
+		// 可点菜单项默认手型；分隔线 SetLineType 会清 cursor；皮肤可用 cursor 覆盖
 		SetCursor(DUI_HAND);
 	}
 
@@ -753,6 +793,23 @@ namespace DuiLib {
 	{
 		if( _tcsicmp(pstrName, _T("MenuElement")) == 0 ) return static_cast<CMenuElementUI*>(this);    
 		return CListContainerElementUI::GetInterface(pstrName);
+	}
+
+	UINT CMenuElementUI::GetControlFlags() const
+	{
+		UINT u = CListContainerElementUI::GetControlFlags();
+		// WM_SETCURSOR 只下发给带 UIFLAG_SETCURSOR 的控件；基类在禁用时会清掉该位，
+		// 导致「复制详情」等灰显项变箭头。有显式 cursor 时统一保持手型。
+		if( m_wCursor != 0 )
+			u |= UIFLAG_SETCURSOR;
+		return u;
+	}
+
+	bool CMenuElementUI::PreferClientHit() const
+	{
+		if( m_wCursor != 0 )
+			return true;
+		return CListContainerElementUI::PreferClientHit();
 	}
 
 	void CMenuElementUI::SetManager(CPaintManagerUI* pManager, CControlUI* pParent, bool bInit)
@@ -1014,6 +1071,11 @@ namespace DuiLib {
 		rcText.right -= rcTextPadding.right;
 		rcText.top += rcTextPadding.top;
 		rcText.bottom -= rcTextPadding.bottom;
+		// 图标槽竖线画在 padding.left-1；左对齐时再让文字离开竖线一点，避免贴边
+		if( (pInfo->uTextStyle & DT_CENTER) == 0 && (pInfo->uTextStyle & DT_RIGHT) == 0 ) {
+			const int gap = GetManager()->GetDPIObj()->Scale(8);
+			rcText.left += gap;
+		}
 
 		if( pInfo->bShowHtml )
 			ctx.DrawHtmlText(rcText, sText.GetData(), GetAdjustColor(iTextColor), \
@@ -1057,6 +1119,8 @@ namespace DuiLib {
 				RECT rcTextPadding = GetManager()->GetDPIObj()->Scale(pInfo->rcTextPadding);
 				rcText.left += rcTextPadding.left;
 				rcText.right -= rcTextPadding.right;
+				const int textGap = GetManager()->GetDPIObj()->Scale(8);
+				rcText.left += textGap; // 与 DrawItemText 左对齐间距一致
 				UINT uStyle = DT_CALCRECT | DT_SINGLELINE | DT_LEFT | DT_TOP;
 				if( pInfo->bShowHtml ) {
 					RenderMeasureHtmlText(m_pManager, rcText, sText.GetData(), iTextColor, pInfo->nFont, uStyle);
@@ -1064,7 +1128,7 @@ namespace DuiLib {
 				else {
 					RenderMeasureText(m_pManager, rcText, sText.GetData(), iTextColor, pInfo->nFont, uStyle);
 				}
-				cXY.cx = rcText.right - rcText.left + rcTextPadding.left + rcTextPadding.right;
+				cXY.cx = rcText.right - rcText.left + rcTextPadding.left + rcTextPadding.right + textGap;
 				cXY.cy = rcText.bottom - rcText.top + rcTextPadding.top + rcTextPadding.bottom;
 			}
 		}
@@ -1157,9 +1221,9 @@ namespace DuiLib {
 					if (IsWindow(GetManager()->GetPaintWindow()) && !isClosing) {
 						if (CMenuWnd::GetGlobalContextMenuObserver().GetManager() != NULL) {
 							MenuCmd* pMenuCmd = new MenuCmd();
-							lstrcpy(pMenuCmd->szName, GetName().GetData());
-							lstrcpy(pMenuCmd->szUserData, GetUserData().GetData());
-							lstrcpy(pMenuCmd->szText, GetText().GetData());
+							lstrcpyn(pMenuCmd->szName, GetName().GetData(), _countof(pMenuCmd->szName));
+							lstrcpyn(pMenuCmd->szUserData, GetUserData().GetData(), _countof(pMenuCmd->szUserData));
+							lstrcpyn(pMenuCmd->szText, GetText().GetData(), _countof(pMenuCmd->szText));
 							pMenuCmd->bChecked = GetChecked();
 							if (!PostMessage(CMenuWnd::GetGlobalContextMenuObserver().GetManager()->GetPaintWindow(), WM_MENUCLICK, (WPARAM)pMenuCmd, (LPARAM)this)) {
 								delete pMenuCmd;
@@ -1240,6 +1304,7 @@ namespace DuiLib {
 		SetMouseChildEnabled(false);
 		SetMouseEnabled(false);
 		SetEnabled(false);
+		SetCursor(0); // 分隔线不要手型
 	}
 
 	bool CMenuElementUI::GetLineType() const
@@ -1301,8 +1366,7 @@ namespace DuiLib {
 			|| _tcsicmp(pstrName, _T("lucide")) == 0
 			|| _tcsicmp(pstrName, _T("tabler-outline")) == 0
 			|| _tcsicmp(pstrName, _T("tabler-filled")) == 0
-			|| _tcsicmp(pstrName, _T("remixicon")) == 0
-			|| _tcsicmp(pstrName, _T("twicon")) == 0;
+			|| _tcsicmp(pstrName, _T("remixicon")) == 0;
 	}
 
 	void CMenuElementUI::SetIconLib(LPCTSTR pstrLib, LPCTSTR pstrName)
@@ -1657,9 +1721,12 @@ namespace DuiLib {
 			MenuItemInfo* pItemInfo = (MenuItemInfo*)mCheckInfos->Find(pstrName);
 			if(pItemInfo == NULL) {
 				pItemInfo = new MenuItemInfo;
-				lstrcpy(pItemInfo->szName, pstrName);
+				lstrcpyn(pItemInfo->szName, pstrName, _countof(pItemInfo->szName));
 				pItemInfo->bChecked = bChecked;
-				mCheckInfos->Insert(pstrName, pItemInfo);
+				if( !mCheckInfos->Insert(pstrName, pItemInfo) ) {
+					delete pItemInfo;
+					return NULL;
+				}
 			}
 			else {
 				pItemInfo->bChecked = bChecked;

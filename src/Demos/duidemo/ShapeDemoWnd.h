@@ -27,4 +27,4 @@ public:
 			Close(0);
 	}
 };
-
+

@@ -297,6 +297,7 @@ CModal::Show(_T("不同步"), _T("只动对话框，主窗留在原地。"),
 - `SyncOwnerMove` 默认开启：拖动时按打开时屏幕坐标偏移同步移动 Owner（含跨显示器）；不需要时 `.SyncOwnerMove(false)`
 - 半透明遮罩覆盖 **Modal 当前所在显示器** 工作区；跨屏拖动或 `WM_DISPLAYCHANGE` 时会重铺；关闭时恢复 Owner 启用与焦点
 - 结果回调在窗口销毁前同步触发；勿在回调里再同步嵌套阻塞 UI
+- `CMessageBox` 阻塞期间收到 `WM_QUIT`（如别处调用了 `PostQuitMessage`）：对话框立即销毁，返回 `MESSAGEBOX_CANCEL`，并把 `WM_QUIT` 重新投递给外层循环，进程能正常退出。调用方在返回后应检查程序是否正在退出，勿继续弹新窗口
 - 对话框：`WS_POPUP | WS_EX_TOOLWINDOW | WS_EX_TOPMOST` + 分层圆角
 - 遮罩：`WS_EX_LAYERED`，**不用 TOPMOST**（避免盖住对话框的分层 Present）
 

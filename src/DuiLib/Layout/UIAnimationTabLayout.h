@@ -9,19 +9,22 @@ namespace DuiLib
 	public:
 		CAnimationTabLayoutUI();
 
-		LPCTSTR GetClass() const;
-		LPVOID GetInterface(LPCTSTR pstrName);
+		LPCTSTR GetClass() const override;
+		LPVOID GetInterface(LPCTSTR pstrName) override;
 
-		bool SelectItem( int iIndex );
+		bool SelectItem( int iIndex ) override;
 		void AnimationSwitch();
-		void DoEvent(TEventUI& event);
+		void DoEvent(TEventUI& event) override;
 		void OnTimer( int nTimerID );
 
-		virtual void OnAnimationStart(INT nAnimationID, BOOL bFirstLoop) {}
-		virtual void OnAnimationStep(INT nTotalFrame, INT nCurFrame, INT nAnimationID);
-		virtual void OnAnimationStop(INT nAnimationID);
+		void OnAnimationStart(INT nAnimationID, BOOL bFirstLoop) override {}
+		void OnAnimationStep(INT nTotalFrame, INT nCurFrame, INT nAnimationID) override;
+		void OnAnimationStop(INT nAnimationID) override;
 
-		void SetAttribute(LPCTSTR pstrName, LPCTSTR pstrValue);
+		void SetAttribute(LPCTSTR pstrName, LPCTSTR pstrValue) override;
+
+	protected:
+		void OnDescendantRemoving(CControlUI* pControl) override;
 
 	protected:
 		bool m_bIsVerticalDirection;

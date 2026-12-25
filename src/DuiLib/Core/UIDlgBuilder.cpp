@@ -13,7 +13,7 @@ namespace DuiLib {
 		if( _tcsicmp(pstrName, _T("size")) == 0 ) {
 			LPTSTR pstr = NULL;
 			int cx = _tcstol(pstrValue, &pstr, 10);  ASSERT(pstr);
-			int cy = _tcstol(pstr + 1, &pstr, 10);    ASSERT(pstr);
+			int cy = _tcstol(DuiSkipSep(pstr), &pstr, 10);    ASSERT(pstr);
 			pManager->SetInitSize(pManager->GetDPIObj()->Scale(cx), pManager->GetDPIObj()->Scale(cy));
 		}
 		else if( _tcsicmp(pstrName, _T("width")) == 0 ) {
@@ -30,18 +30,18 @@ namespace DuiLib {
 			RECT rcSizeBox = { 0 };
 			LPTSTR pstr = NULL;
 			rcSizeBox.left = _tcstol(pstrValue, &pstr, 10);  ASSERT(pstr);
-			rcSizeBox.top = _tcstol(pstr + 1, &pstr, 10);    ASSERT(pstr);
-			rcSizeBox.right = _tcstol(pstr + 1, &pstr, 10);  ASSERT(pstr);
-			rcSizeBox.bottom = _tcstol(pstr + 1, &pstr, 10); ASSERT(pstr);
+			rcSizeBox.top = _tcstol(DuiSkipSep(pstr), &pstr, 10);    ASSERT(pstr);
+			rcSizeBox.right = _tcstol(DuiSkipSep(pstr), &pstr, 10);  ASSERT(pstr);
+			rcSizeBox.bottom = _tcstol(DuiSkipSep(pstr), &pstr, 10); ASSERT(pstr);
 			pManager->SetSizeBox(rcSizeBox);
 		}
 		else if( _tcsicmp(pstrName, _T("caption")) == 0 ) {
 			RECT rcCaption = { 0 };
 			LPTSTR pstr = NULL;
 			rcCaption.left = _tcstol(pstrValue, &pstr, 10);  ASSERT(pstr);
-			rcCaption.top = _tcstol(pstr + 1, &pstr, 10);    ASSERT(pstr);
-			rcCaption.right = _tcstol(pstr + 1, &pstr, 10);  ASSERT(pstr);
-			rcCaption.bottom = _tcstol(pstr + 1, &pstr, 10); ASSERT(pstr);
+			rcCaption.top = _tcstol(DuiSkipSep(pstr), &pstr, 10);    ASSERT(pstr);
+			rcCaption.right = _tcstol(DuiSkipSep(pstr), &pstr, 10);  ASSERT(pstr);
+			rcCaption.bottom = _tcstol(DuiSkipSep(pstr), &pstr, 10); ASSERT(pstr);
 			pManager->SetCaptionRect(rcCaption);
 		}
 		else if( _tcsicmp(pstrName, _T("caption-dblclk-maximize")) == 0
@@ -57,7 +57,7 @@ namespace DuiLib {
 		else if( _tcsicmp(pstrName, _T("min-size")) == 0 ) {
 			LPTSTR pstr = NULL;
 			int cx = _tcstol(pstrValue, &pstr, 10);  ASSERT(pstr);
-			int cy = _tcstol(pstr + 1, &pstr, 10);    ASSERT(pstr);
+			int cy = _tcstol(DuiSkipSep(pstr), &pstr, 10);    ASSERT(pstr);
 			pManager->SetMinSize(cx, cy);
 		}
 		else if( _tcsicmp(pstrName, _T("min-width")) == 0 ) {
@@ -75,7 +75,7 @@ namespace DuiLib {
 		else if( _tcsicmp(pstrName, _T("max-size")) == 0 ) {
 			LPTSTR pstr = NULL;
 			int cx = _tcstol(pstrValue, &pstr, 10);  ASSERT(pstr);
-			int cy = _tcstol(pstr + 1, &pstr, 10);    ASSERT(pstr);
+			int cy = _tcstol(DuiSkipSep(pstr), &pstr, 10);    ASSERT(pstr);
 			pManager->SetMaxSize(cx, cy);
 		}
 		else if( _tcsicmp(pstrName, _T("max-width")) == 0 ) {
@@ -229,7 +229,7 @@ namespace DuiLib {
 		else if( _tcsicmp(pstrName, _T("shadowposition")) == 0 ) {
 			LPTSTR pstr = NULL;
 			int cx = _tcstol(pstrValue, &pstr, 10);  ASSERT(pstr);
-			int cy = _tcstol(pstr + 1, &pstr, 10);    ASSERT(pstr);
+			int cy = _tcstol(DuiSkipSep(pstr), &pstr, 10);    ASSERT(pstr);
 			pManager->GetShadow()->SetPosition(cx, cy);
 		}
 		else if( _tcsicmp(pstrName, _T("shadowcolor")) == 0 ) {
@@ -241,9 +241,9 @@ namespace DuiLib {
 			RECT rcCorner = { 0 };
 			LPTSTR pstr = NULL;
 			rcCorner.left = _tcstol(pstrValue, &pstr, 10);  ASSERT(pstr);
-			rcCorner.top = _tcstol(pstr + 1, &pstr, 10);    ASSERT(pstr);
-			rcCorner.right = _tcstol(pstr + 1, &pstr, 10);  ASSERT(pstr);
-			rcCorner.bottom = _tcstol(pstr + 1, &pstr, 10); ASSERT(pstr);
+			rcCorner.top = _tcstol(DuiSkipSep(pstr), &pstr, 10);    ASSERT(pstr);
+			rcCorner.right = _tcstol(DuiSkipSep(pstr), &pstr, 10);  ASSERT(pstr);
+			rcCorner.bottom = _tcstol(DuiSkipSep(pstr), &pstr, 10); ASSERT(pstr);
 			pManager->GetShadow()->SetShadowCorner(rcCorner);
 		}
 		else if( _tcsicmp(pstrName, _T("shadowimage")) == 0 ) {
@@ -862,8 +862,17 @@ namespace DuiLib {
 				SIZE_T cchLen = lengthof(szValue) - 1;
 				if ( node.GetAttributeValue(_T("count"), szValue, cchLen) )
 					count = _tcstol(szValue, &pstr, 10);
+				if( count < 0 ) count = 0;
+				if( count > 1000 ) count = 1000;
 				cchLen = lengthof(szValue) - 1;
 				if ( !node.GetAttributeValue(_T("source"), szValue, cchLen) ) continue;
+				// 文件包含自身（或 A↔B 互相包含）会无限递归直到栈溢出：限制嵌套层数
+				static int s_nIncludeDepth = 0;
+				if( s_nIncludeDepth >= 16 ) {
+					DUITRACE(_T("Include 嵌套过深，已忽略：%s"), szValue);
+					continue;
+				}
+				++s_nIncludeDepth;
 				for ( int i = 0; i < count; i++ ) {
 					CDialogBuilder builder;
 					if( m_pstrtype != NULL ) { // 使用资源dll，从资源中读取
@@ -874,6 +883,7 @@ namespace DuiLib {
 						pControl = builder.Create((LPCTSTR)szValue, NULL, m_pCallback, pManager, pParent);
 					}
 				}
+				--s_nIncludeDepth;
 				continue;
 			}
 			else {
@@ -903,9 +913,9 @@ namespace DuiLib {
 			if( pControl == NULL ) {
 #ifdef _DEBUG
 				DUITRACE(_T("未知控件:%s"), pstrClass);
-#else
-				continue;
 #endif
+				// 不能往下解析子节点：没有父控件可挂，建出来的子树会整棵泄漏
+				continue;
 			}
 
 			// Add children
@@ -947,21 +957,24 @@ namespace DuiLib {
 				else {
 					if( pContainer == NULL ) pContainer = static_cast<IContainerUI*>(pParent->GetInterface(_T("IContainer")));
 					ASSERT(pContainer);
-					if( pContainer == NULL ) return NULL;
-					if( !pContainer->Add(pControl) ) {
+					// 父节点不是容器（XML 写错）：丢弃这个子节点（连同已解析的子树），继续处理兄弟节点
+					if( pContainer == NULL || !pContainer->Add(pControl) ) {
 						delete pControl;
 						continue;
 					}
 				}
 			}
-			if( pControl == NULL ) continue;
+
+			// 运行时往已显示的界面里 Create：Add 已经设好了管理器和父控件，
+			// 不能再用 SetManager(pManager, NULL) / SetManager(NULL) 把它从窗口上摘下来
+			const bool bAttachedLive = (pControl->GetManager() != NULL && pControl->GetParent() != NULL);
 
 			// Init default attributes
 			if( pManager ) {
 				if(pTreeView != NULL) {
 					pControl->SetManager(pManager, pTreeView, true);
 				}
-				else {
+				else if( !bAttachedLive ) {
 					pControl->SetManager(pManager, NULL, false);
 				}
 				LPCTSTR pDefaultAttributes = pManager->GetDefaultAttributeList(pstrClass);
@@ -990,7 +1003,7 @@ namespace DuiLib {
 				}
 			}
 			if( pManager ) {
-				if(pTreeView == NULL) {
+				if(pTreeView == NULL && !bAttachedLive) {
 					pControl->SetManager(NULL, NULL, false);
 				}
 			}

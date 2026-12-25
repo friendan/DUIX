@@ -64,10 +64,12 @@ namespace DuiLib
 		void SyncFormatFlags();
 		void OnPicked(const SYSTEMTIME& st, bool bClose = true);
 		void OnLiveTimeChanged(const SYSTEMTIME& st);
+		void NotifyIfChanged();
 		int ScaleValue(int v) const;
 
 	protected:
 		SYSTEMTIME m_sysTime;
+		SYSTEMTIME m_stNotified;   // 业务最后一次得知的值（SetTime 或 VALUECHANGED）；弹层实时预览不改它
 		bool m_bReadOnly;
 		bool m_bShowToday;
 		bool m_bShowTime;      // 显式或由 format 推断

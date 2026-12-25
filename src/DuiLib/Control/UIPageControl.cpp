@@ -7,7 +7,6 @@ namespace DuiLib
     IMPLEMENT_DUICONTROL(CPageControlUI)
 
 #define TEXT_MORE _T("...")
-#define PAGE_OPT_GROUP _T("PAGE_OPT_GROUP")
 
         DuiLib::CPageControlUI::CPageControlUI()
         : m_nFont(-1)
@@ -309,13 +308,16 @@ namespace DuiLib
         int nPages = m_OptPageNoArr.GetSize();
         if (nPages < m_nShowPage)
         {
+            // 组名按实例区分：同一窗口里多个分页器共用一个组会互相取消选中
+            CDuiString sGroup;
+            sGroup.Format(_T("PAGE_OPT_%p"), this);
             for (int i = nPages; i < m_nShowPage; i++)
             {
                 auto page = new COptionUI();
                 TCHAR szPageText[20];
                 _sntprintf(szPageText, 20, _T("%u"), i + 1);
                 page->SetText(szPageText);
-                page->SetGroup(PAGE_OPT_GROUP);
+                page->SetGroup(sGroup.GetData());
                 page->OnNotify += MakeDelegate(this, &CPageControlUI::OnOptionSelChanged);
                 page->SetTag(i);
                 page->SetFont(m_nFont);

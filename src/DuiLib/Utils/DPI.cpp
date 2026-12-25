@@ -152,10 +152,10 @@ namespace DuiLib
 			if(hModule != NULL) {
 				LPGetProcessDpiAwareness GetProcessDpiAwareness = (LPGetProcessDpiAwareness)GetProcAddress(hModule, "GetProcessDpiAwareness");
 				if(GetProcessDpiAwareness != NULL) {
-					HANDLE hProcess = OpenProcess(PROCESS_ALL_ACCESS, false, GetCurrentProcessId());
-					if(GetProcessDpiAwareness(hProcess, &m_Awareness) == S_OK) {
-					}
+					// 当前进程用伪句柄即可，不需要（也不必关闭）真实句柄
+					GetProcessDpiAwareness(::GetCurrentProcess(), &m_Awareness);
 				}
+				::FreeLibrary(hModule);
 			}
 		}
 
@@ -173,6 +173,7 @@ namespace DuiLib
 					m_Awareness = Awareness;
 					bRet = TRUE;
 				}
+				::FreeLibrary(hModule);
 			}
 		}
 		else {
